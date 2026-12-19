@@ -360,12 +360,6 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
             case "selectMethod":
               await controller.selectMethod(data.method);
               break;
-            case "devicePreferences":
-              return controller.devicePreferences(
-                text(data.session, 36),
-                text(data.id, 36),
-                data.change,
-              );
             case "trafficCatalog":
               return controller.trafficCatalog();
             case "saveTraffic":

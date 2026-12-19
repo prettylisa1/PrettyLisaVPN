@@ -1289,14 +1289,8 @@ async function main() {
     .getByText("последний вход: нет данных", { exact: false })
     .waitFor();
   await screenshot("06-devices");
-  await devicesPage.locator(".device-open").last().click();
-  await devicesPage.getByRole("checkbox", { name: "YouTube" }).waitFor();
-  if (
-    !(await devicesPage.getByRole("checkbox", { name: "YouTube" }).isChecked())
-  )
-    throw new Error("Missing selected remote service");
-  await screenshot("06a-device-settings");
-  await devicesPage.locator(".device-tools button").first().click();
+  if (await devicesPage.locator(".device-open, .device-editor").count())
+    throw new Error("Remote editing is mobile-only");
   // Expand only the loopback fixture; preserve the original recorded responses above.
   await fetch("http://127.0.0.1:8000/ui-review/devices", {
     method: "POST",

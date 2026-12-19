@@ -376,10 +376,17 @@ class AccountScreensTest {
                 }
             }
         }
-        waitFor("remote-refresh")
+        waitFor("remote-editor")
+        compose.onNodeWithTag("remote-refresh").assertDoesNotExist()
         compose.onNodeWithTag("remote-save").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(10_500)
-        waitFor("traffic-mode-menu")
+        waitFor("remote-mode")
+        compose.onNodeWithTag("traffic-mode-include").assertDoesNotExist()
+        compose.onNodeWithTag("remote-automatic").assertDoesNotExist()
+        compose.onNodeWithTag("traffic-search").assertDoesNotExist()
+        compose.onNodeWithTag("remote-method-sstp").assertDoesNotExist()
+        assertTrue(compose.onNodeWithTag("remote-save").fetchSemanticsNode().boundsInRoot.top <
+            compose.onNodeWithTag("remote-mode").fetchSemanticsNode().boundsInRoot.top)
         compose.onNodeWithTag("remote-save").assertIsNotEnabled()
         screenshot("remote-device-settings")
         click("traffic-services")
@@ -387,6 +394,8 @@ class AccountScreensTest {
         compose.onNodeWithTag("traffic-search").performScrollTo().performTextInput("insta")
         compose.onNodeWithTag("traffic-service-youtube").assertDoesNotExist()
         click("traffic-service-instagram")
+        click("traffic-services")
+        click("remote-methods")
         click("remote-method-sstp")
         compose.onNodeWithTag("remote-method-wireguard").assertIsNotEnabled()
         click("remote-save")
@@ -675,6 +684,7 @@ class AccountScreensTest {
         screenshot("tv-settings")
         click("settings-devices")
         waitFor("live-devices-screen")
+        compose.onNodeWithTag("remote-editor").assertDoesNotExist()
         settings.assertIsSelected()
         press(android.view.KeyEvent.KEYCODE_BACK)
         waitFor("live-settings")

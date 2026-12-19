@@ -163,21 +163,21 @@ private fun LiveDevices(model: ScreenModel, back: () -> Unit) {
     val language by LocalPresentation.current.preference.language.collectAsState()
     val locale = java.util.Locale.forLanguageTag(language.code)
     PhoneScreen("live-devices-screen", onRefresh = { model.load(Area.DEVICES) }, refreshing = state.loads[Area.DEVICES]?.phase == LoadPhase.LOADING) {
-        val canManage = !state.data.deviceLimitReached && !state.data.plan.equals("DEMO", true) && model.remote != null
-        if (!BuildConfig.TELEVISION && canManage) {
+        val canManage = !BuildConfig.TELEVISION && !state.data.deviceLimitReached && !state.data.plan.equals("DEMO", true) && model.remote != null
+        if (canManage) {
             DevicesScanHeading(model, back)
         } else ScreenHeading(tr(R.string.ui_devices), back)
         LiveLoad(model, Area.DEVICES) {
             val devices = state.data.devices.filter { it.active || it.pending }.sortedByDescending { it.current }
             if (devices.isEmpty()) BrandCard { Text(tr(R.string.ui_no_devices_to_display)) }
             devices.forEach { device ->
-                val open = if (device.active && canManage) Modifier.clickable(onClickLabel = tr(R.string.ui_settings)) {
+                val open = if (device.active && canManage) Modifier.clickable(onClickLabel = tr(R.string.remote_manage)) {
                     editing = device
                 } else Modifier
                 BrandCard(Modifier.testTag("device-${device.id}").then(open)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(device.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    if (device.active && canManage) Text(tr(R.string.ui_settings) + " ›", color = Brand.PurpleHeart)
+                    if (device.active && canManage) Text(tr(R.string.remote_manage) + " ›", color = Brand.PurpleHeart)
                 }
                 if (device.current) Surface(color = Brand.Heliotrope, contentColor = Brand.Christalle, shape = MaterialTheme.shapes.small) {
                     Text(tr(R.string.ui_current_device), Modifier.padding(horizontal = 12.dp, vertical = 6.dp).testTag("current-device-badge"), style = MaterialTheme.typography.titleMedium)

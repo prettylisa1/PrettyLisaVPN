@@ -369,7 +369,6 @@
     <string name="remote_direct">si falla la conexión, el acceso directo puede revelar tu IP</string>
     <string name="remote_applied">aplicado en el dispositivo</string>
     <string name="remote_none">esperando ajustes. abre la versión más reciente en el otro dispositivo con esta cuenta. esta pantalla se actualizará automáticamente.</string>
-    <string name="remote_load_failed">no se pudieron cargar los ajustes. pulsa Actualizar para reintentar.</string>
     <string name="remote_info">se aplica sin conexión. los dominios propios se conservan en el dispositivo</string>
     <string name="faq_connect_q">¿cómo empiezo?</string>
     <string name="faq_connect_a">descarga la aplicación, inicia sesión con el código del correo y elige un país.\n\nel plan gratuito ofrece una hora de VPN al día compartida por toda la cuenta.</string>
@@ -389,4 +388,12 @@
     <string name="faq_split_a">las nuevas versiones de Windows, Android, iOS, macOS y Chrome ofrecen tres modos principales en Inicio:\n\n• «todo»: el tráfico pasa por el VPN.\n• «seleccionado»: los servicios seleccionados usan el VPN; el resto va directamente.\n• «excepto seleccionado»: los servicios seleccionados van directamente; el resto usa el VPN.\n\nlos dos modos selectivos guardan listas independientes. elige servicios o añade una máscara: example.com corresponde al sitio; *.example.com solo a sus subdominios. guardar desconecta el VPN; vuelve a conectarlo después.\n\nla selección automática de ruta está activada por defecto. un fallo de red al inicio de una conexión puede provocar un intento por la ruta contraria. el acceso directo revela tu IP habitual al sitio. desactiva esta opción para respetar estrictamente el modo principal. no se repiten formularios enviados ni respuestas ya iniciadas; los errores del sitio no son fallos de ruta. no se garantiza el acceso a todos los sitios y Chrome puede no cambiar de ruta ante ciertos errores del proxy.\n\nDEMO solo permite el modo principal «todo». la extensión Chrome funciona solo en el navegador. las versiones anteriores pueden tener ajustes distintos.\n\nla selección automática de ruta y su explicación están en los ajustes avanzados. el modo principal de protección se elige en inicio.</string>
     <string name="faq_support_q">¿cómo contacto con soporte?</string>
     <string name="faq_support_a">abre el [formulario de soporte] en la aplicación o escribe a help@prettylisavpn.com. describe el problema e indica cuándo ocurrió.</string>
+    <string name="remote_manage">gestionar</string>
+    <string name="remote_mode">modo de tráfico</string>
+    <string name="remote_services">servicios</string>
+    <string name="remote_on">activado</string>
+    <string name="remote_off">desactivado</string>
+    <string name="remote_discard">¿descartar los cambios sin guardar y volver a cargar?</string>
+    <string name="remote_load_failed">no se pudo cargar. desliza hacia arriba al final de la lista.</string>
+    <string name="remote_count">selección</string>
 </resources>

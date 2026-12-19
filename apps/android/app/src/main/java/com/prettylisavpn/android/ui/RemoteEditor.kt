@@ -3,7 +3,10 @@ package com.prettylisavpn.android.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -109,24 +112,21 @@ internal fun RemoteDeviceScreen(
         catch (_: Exception) { status = R.string.remote_load_failed }
         finally { busy = false }
     }
-    PhoneScreen("remote-editor") {
-        NavigationHeading(name, back) {
-            IconButton({ refresh++ }, enabled = !busy, modifier = Modifier.testTag("remote-refresh")) {
-                Icon(Icons.Outlined.Refresh, tr(R.string.ui_refresh), tint = Brand.Mercury)
-            }
-        }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Brand.Viking)
-        if (status != 0) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (status == R.string.remote_none) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Brand.Viking, strokeWidth = 2.dp)
-                }
-                Text(tr(status), style = MaterialTheme.typography.bodyMedium, color = Brand.Mercury)
-            }
-        }
+    var confirmRefresh by remember { mutableStateOf(false) }
+    val dirty = edit != original
+    if (confirmRefresh) {
+        AlertDialog(
+            onDismissRequest = { confirmRefresh = false },
+            text = { Text(tr(R.string.remote_discard)) },
+            confirmButton = { TextButton({ confirmRefresh = false; refresh++ }) { Text(tr(R.string.ui_refresh)) } },
+            dismissButton = { TextButton({ confirmRefresh = false }) { Text(tr(R.string.ui_cancel)) } },
+        )
+    }
+    PhoneScreen("remote-editor", onRefresh = {
+        if (!busy) { if (dirty) confirmRefresh = true else refresh++ }
+    }, refreshing = busy) {
+        NavigationHeading(name, back)
         edit?.let { rules ->
-            RemoteControls(rules, methods, catalog, busy) { edit = it }
-            Text(tr(R.string.remote_info), style = MaterialTheme.typography.bodySmall, color = Brand.Mercury)
             BrandActionButton(tr(R.string.traffic_save), {
                 busy = true
                 scope.launch {
@@ -138,8 +138,40 @@ internal fun RemoteDeviceScreen(
                     catch (_: Exception) { status = R.string.traffic_save_failed }
                     finally { busy = false }
                 }
-            }, Modifier.testTag("remote-save"), enabled = !busy && rules != original)
+            }, Modifier.testTag("remote-save"), enabled = !busy && dirty)
         }
+        if (status != 0 && (!dirty || status == R.string.traffic_save_failed)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (status == R.string.remote_none) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Brand.Viking, strokeWidth = 2.dp)
+                }
+                Text(tr(status), style = MaterialTheme.typography.bodyMedium, color = Brand.Mercury)
+            }
+        }
+        edit?.let { rules ->
+            RemoteControls(rules, methods, catalog, busy) { edit = it }
+        }
+    }
+}
+
+@Composable
+private fun RemoteSection(
+    label: String, summary: String, tag: String, content: @Composable ColumnScope.() -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    BrandCard {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
+                .clickable(role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                Text(summary, style = MaterialTheme.typography.bodyMedium, color = Brand.Scorpion)
+            }
+            Icon(if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, null)
+        }
+        if (open) content()
     }
 }
 
@@ -149,44 +181,39 @@ internal fun RemoteControls(
     busy: Boolean, change: (RemoteRules) -> Unit,
 ) {
     val tr = strings()
-    var expanded by remember(rules.mode) { mutableStateOf(false) }
-    BrandCard {
-        TrafficModeMenu(rules.mode, busy) { change(rules.copy(mode = it)) }
-        Text(tr(when (rules.mode) {
-            "include" -> R.string.remote_include
-            "exclude" -> R.string.remote_exclude
-            else -> R.string.remote_all
-        }), style = MaterialTheme.typography.bodySmall, color = Brand.Scorpion)
-        if (rules.mode != "all") {
-            val ids = if (rules.mode == "include") rules.include else rules.exclude
+    val modes = listOf("all" to R.string.traffic_all_short, "include" to R.string.traffic_include_short,
+        "exclude" to R.string.traffic_exclude_short)
+    RemoteSection(tr(R.string.remote_mode), tr(modes.first { it.first == rules.mode }.second), "remote-mode") {
+        modes.forEach { (id, label) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("traffic-mode-$id")
+                .clickable(enabled = !busy, role = Role.RadioButton) { change(rules.copy(mode = id)) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = rules.mode == id, onClick = null, enabled = !busy)
+                Text(tr(label), Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+    if (rules.mode != "all") {
+        val ids = if (rules.mode == "include") rules.include else rules.exclude
+        RemoteSection(tr(R.string.remote_services), tr(R.string.remote_count) + " · " + ids.size, "traffic-services") {
             val list = TrafficList(services = ids.mapNotNull { id -> catalog.find { it.id == id } })
-            Text(tr(R.string.remote_selected) + " (" + ids.size + ")")
-            SelectedServices(list)
-            Button({ expanded = !expanded }, Modifier.fillMaxWidth().testTag("traffic-services"), enabled = !busy,
-                colors = ButtonDefaults.buttonColors(containerColor = Brand.Viking, contentColor = Brand.Black),
-                shape = MaterialTheme.shapes.medium) {
-                Text(tr(R.string.traffic_services) + if (expanded) "  ⌃" else "  ⌄")
-            }
-            if (expanded) {
-                var query by remember { mutableStateOf("") }
-                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr(R.string.traffic_search)) },
-                    modifier = Modifier.fillMaxWidth().testTag("traffic-search"))
-                ServiceChoices(catalog, rules.mode, list, query, busy, 64) { selection ->
-                    val next = selection.services.map { it.id }
-                    change(if (rules.mode == "include") rules.copy(include = next) else rules.copy(exclude = next))
-                }
+            var query by remember(rules.mode) { mutableStateOf("") }
+            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr(R.string.traffic_search)) },
+                modifier = Modifier.fillMaxWidth().testTag("traffic-search"))
+            ServiceChoices(catalog, rules.mode, list, query, busy, 64) { selection ->
+                val next = selection.services.map { it.id }
+                change(if (rules.mode == "include") rules.copy(include = next) else rules.copy(exclude = next))
             }
         }
     }
-    BrandCard {
+    RemoteSection(tr(R.string.automatic_route), tr(if (rules.automatic) R.string.remote_on else R.string.remote_off), "remote-route") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.automatic_route), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(rules.automatic, { change(rules.copy(automatic = it)) }, enabled = !busy)
+            Text(tr(R.string.remote_direct), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(rules.automatic, { change(rules.copy(automatic = it)) }, enabled = !busy, modifier = Modifier.testTag("remote-automatic"))
         }
-        Text(tr(R.string.remote_direct), style = MaterialTheme.typography.bodySmall, color = Brand.Scorpion)
     }
-    BrandCard {
-        Text(tr(R.string.connection_methods), style = MaterialTheme.typography.titleLarge)
+    val summary = if (rules.methods.isEmpty()) tr(R.string.all_methods) else tr(R.string.remote_count) + " · " + rules.methods.size
+    RemoteSection(tr(R.string.connection_methods), summary, "remote-methods") {
         val selected = rules.methods.ifEmpty { methods }
         MethodCheckbox(tr(R.string.all_methods), rules.methods.isEmpty(), !busy && rules.methods.isNotEmpty(),
             "remote-all-methods", { change(rules.copy(methods = emptyList())) })

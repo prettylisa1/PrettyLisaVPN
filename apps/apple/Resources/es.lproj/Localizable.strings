@@ -182,6 +182,14 @@
 "plan_unlimited" = "VPN sin límite de tiempo";
 "processing" = "procesando…";
 "randomize_methods" = "selección y orden aleatorios de métodos";
+"remote_manage" = "gestionar";
+"remote_mode" = "modo de tráfico";
+"remote_services" = "servicios";
+"remote_on" = "activado";
+"remote_off" = "desactivado";
+"remote_discard" = "¿descartar los cambios sin guardar y volver a cargar?";
+"remote_load_failed" = "no se pudo cargar. desliza hacia arriba al final de la lista.";
+"remote_count" = "selección";
 "remote_all" = "todo el tráfico usa la VPN";
 "remote_applied" = "aplicado en el dispositivo";
 "remote_direct" = "si falla la conexión, el acceso directo puede revelar tu IP";

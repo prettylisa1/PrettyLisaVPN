@@ -187,6 +187,14 @@
 "plan_unlimited" = "VPN without time limits";
 "processing" = "processing…";
 "randomize_methods" = "random method selection and order";
+"remote_manage" = "manage";
+"remote_mode" = "traffic mode";
+"remote_services" = "services";
+"remote_on" = "on";
+"remote_off" = "off";
+"remote_discard" = "discard unsaved changes and reload?";
+"remote_load_failed" = "could not load settings. swipe up at the end to retry.";
+"remote_count" = "selected";
 "remote_all" = "all traffic uses VPN";
 "remote_applied" = "applied on the device";
 "remote_direct" = "if a connection fails, direct access may reveal your IP";
