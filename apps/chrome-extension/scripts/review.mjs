@@ -1111,14 +1111,7 @@ try {
   const otherCard = page.locator("section.card").filter({
     has: page.getByRole("heading", { name: "Other device", exact: true }),
   });
-  await otherCard.locator(".device-open").click();
-  const youtubeRemote = page
-    .locator(".device-editor")
-    .getByRole("checkbox", { name: "YouTube" });
-  await youtubeRemote.waitFor();
-  assert.equal(await youtubeRemote.isChecked(), true);
-  await page.screenshot({ path: path.join(output, "device-settings.png") });
-  await page.locator(".device-tools button").first().click();
+  assert.equal(await otherCard.locator(".device-open").count(), 0);
   await otherCard.locator("button.primary").click();
   await otherCard.waitFor({ state: "detached" });
   assert.equal(

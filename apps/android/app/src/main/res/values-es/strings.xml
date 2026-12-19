@@ -369,8 +369,15 @@
     <string name="remote_direct">si falla la conexión, el acceso directo puede revelar tu IP</string>
     <string name="remote_applied">aplicado en el dispositivo</string>
     <string name="remote_none">esperando ajustes. abre la versión más reciente en el otro dispositivo con esta cuenta. esta pantalla se actualizará automáticamente.</string>
-    <string name="remote_load_failed">no se pudieron cargar los ajustes. pulsa Actualizar para reintentar.</string>
     <string name="remote_info">se aplica sin conexión. los dominios propios se conservan en el dispositivo</string>
+    <string name="remote_manage">gestionar</string>
+    <string name="remote_mode">modo de tráfico</string>
+    <string name="remote_services">servicios</string>
+    <string name="remote_on">activado</string>
+    <string name="remote_off">desactivado</string>
+    <string name="remote_discard">¿descartar los cambios sin guardar y volver a cargar?</string>
+    <string name="remote_load_failed">no se pudo cargar. desliza hacia arriba al final de la lista.</string>
+    <string name="remote_count">selección</string>
     <string name="faq_connect_q">¿cómo empiezo?</string>
     <string name="faq_connect_a">descarga la aplicación, inicia sesión con el código del correo y elige un país.\n\nel plan gratuito ofrece una hora de VPN al día compartida por toda la cuenta.</string>
     <string name="faq_free_q">¿qué incluye free?</string>
