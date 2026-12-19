@@ -368,15 +368,10 @@
     <string name="tv_confirm">allow sign-in only if this code matches your TV</string>
     <string name="tv_done">sign-in approved</string>
     <string name="tv_problem">code expired or unavailable</string>
-    <string name="remote_selected">selected services</string>
-    <string name="remote_include">only selected services use VPN</string>
-    <string name="remote_exclude">selected services bypass VPN</string>
-    <string name="remote_all">all traffic uses VPN</string>
     <string name="remote_wait">changes pending. open the app on this device with VPN off</string>
     <string name="remote_direct">if a connection fails, direct access may reveal your IP</string>
     <string name="remote_applied">applied on the device</string>
     <string name="remote_none">waiting for settings. open the latest app on the other device and sign in to this account. this screen updates automatically.</string>
-    <string name="remote_info">applies when disconnected. custom domains stay on the device</string>
     <string name="remote_manage">manage</string>
     <string name="remote_mode">traffic mode</string>
     <string name="remote_services">services</string>
