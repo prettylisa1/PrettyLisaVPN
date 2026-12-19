@@ -107,7 +107,13 @@ class EngineService : VpnService() {
             // route Android blocks that family before connect(), allowing browser
             // fallback even when Private DNS supplied AAAA answers. Do not call
             // allowFamily(AF_INET6): that would permit physical-network bypass.
-            return Builder().setSession("PrettyLisaVPN").setMtu(1280)
+            // Android 10+ otherwise treats even an unmetered TV connection as metered.
+            // Inherit the underlying network, including any metered Wi-Fi hotspot.
+            val builder = Builder()
+            if (Build.VERSION.SDK_INT >= 29 && com.prettylisavpn.android.BuildConfig.TELEVISION) {
+                builder.setMetered(false)
+            }
+            return builder.setSession("PrettyLisaVPN").setMtu(1280)
                 .addAddress("172.30.255.1", 30)
                 .addDnsServer("1.1.1.1").addRoute("0.0.0.0", 0)
                 .establish()?.also { tun = it }?.fd ?: error("TUN_UNAVAILABLE")

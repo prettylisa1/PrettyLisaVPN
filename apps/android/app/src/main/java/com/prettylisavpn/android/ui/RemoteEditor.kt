@@ -3,7 +3,8 @@ package com.prettylisavpn.android.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -73,7 +74,6 @@ internal fun RemoteDeviceScreen(
     val scope = rememberCoroutineScope()
     var edit by remember { mutableStateOf<RemoteRules?>(null) }
     var revision by remember { mutableIntStateOf(0) }
-    var methods by remember { mutableStateOf(emptyList<String>()) }
     var catalog by remember { mutableStateOf(emptyList<TrafficService>()) }
     var status by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -101,7 +101,6 @@ internal fun RemoteDeviceScreen(
             }
             revision = result.get("revision").asInt
             catalog = loadCatalog()
-            methods = result.getAsJsonArray("available").map { it.asString }
             original = result.rules()
             edit = original
             status = if (result.get("pending").asBoolean) R.string.remote_wait else R.string.remote_applied
@@ -109,24 +108,21 @@ internal fun RemoteDeviceScreen(
         catch (_: Exception) { status = R.string.remote_load_failed }
         finally { busy = false }
     }
-    PhoneScreen("remote-editor") {
-        NavigationHeading(name, back) {
-            IconButton({ refresh++ }, enabled = !busy, modifier = Modifier.testTag("remote-refresh")) {
-                Icon(Icons.Outlined.Refresh, tr(R.string.ui_refresh), tint = Brand.Mercury)
-            }
-        }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Brand.Viking)
-        if (status != 0) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (status == R.string.remote_none) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Brand.Viking, strokeWidth = 2.dp)
-                }
-                Text(tr(status), style = MaterialTheme.typography.bodyMedium, color = Brand.Mercury)
-            }
-        }
+    var confirmRefresh by remember { mutableStateOf(false) }
+    val dirty = edit != original
+    if (confirmRefresh) {
+        AlertDialog(
+            onDismissRequest = { confirmRefresh = false },
+            text = { Text(tr(R.string.remote_discard)) },
+            confirmButton = { TextButton({ confirmRefresh = false; refresh++ }) { Text(tr(R.string.ui_refresh)) } },
+            dismissButton = { TextButton({ confirmRefresh = false }) { Text(tr(R.string.ui_cancel)) } },
+        )
+    }
+    PhoneScreen("remote-editor", onRefresh = {
+        if (!busy) { if (dirty) confirmRefresh = true else refresh++ }
+    }, refreshing = busy) {
+        NavigationHeading(name, back)
         edit?.let { rules ->
-            RemoteControls(rules, methods, catalog, busy) { edit = it }
-            Text(tr(R.string.remote_info), style = MaterialTheme.typography.bodySmall, color = Brand.Mercury)
             BrandActionButton(tr(R.string.traffic_save), {
                 busy = true
                 scope.launch {
@@ -138,69 +134,48 @@ internal fun RemoteDeviceScreen(
                     catch (_: Exception) { status = R.string.traffic_save_failed }
                     finally { busy = false }
                 }
-            }, Modifier.testTag("remote-save"), enabled = !busy && rules != original)
+            }, Modifier.testTag("remote-save"), enabled = !busy && dirty)
+        }
+        if (status != 0 && (!dirty || status == R.string.traffic_save_failed)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (status == R.string.remote_none) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Brand.Viking, strokeWidth = 2.dp)
+                }
+                Text(tr(status), style = MaterialTheme.typography.bodyMedium, color = Brand.Mercury)
+            }
+        }
+        edit?.let { rules ->
+            RemoteControls(rules, catalog, busy) { edit = it }
         }
     }
 }
 
 @Composable
-internal fun RemoteControls(
-    rules: RemoteRules, methods: List<String>, catalog: List<TrafficService>,
-    busy: Boolean, change: (RemoteRules) -> Unit,
+private fun RemoteControls(
+    rules: RemoteRules, catalog: List<TrafficService>, busy: Boolean, change: (RemoteRules) -> Unit,
 ) {
     val tr = strings()
-    var expanded by remember(rules.mode) { mutableStateOf(false) }
     BrandCard {
         TrafficModeMenu(rules.mode, busy) { change(rules.copy(mode = it)) }
-        Text(tr(when (rules.mode) {
-            "include" -> R.string.remote_include
-            "exclude" -> R.string.remote_exclude
-            else -> R.string.remote_all
-        }), style = MaterialTheme.typography.bodySmall, color = Brand.Scorpion)
         if (rules.mode != "all") {
             val ids = if (rules.mode == "include") rules.include else rules.exclude
             val list = TrafficList(services = ids.mapNotNull { id -> catalog.find { it.id == id } })
-            Text(tr(R.string.remote_selected) + " (" + ids.size + ")")
+            var open by remember(rules.mode) { mutableStateOf(false) }
+            Text(tr(R.string.traffic_selected_label), style = MaterialTheme.typography.bodyMedium)
             SelectedServices(list)
-            Button({ expanded = !expanded }, Modifier.fillMaxWidth().testTag("traffic-services"), enabled = !busy,
+            Button({ open = !open }, Modifier.fillMaxWidth().testTag("traffic-services"), enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = Brand.Viking, contentColor = Brand.Black),
                 shape = MaterialTheme.shapes.medium) {
-                Text(tr(R.string.traffic_services) + if (expanded) "  ⌃" else "  ⌄")
+                Text(tr(R.string.traffic_services))
+                Icon(if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, null)
             }
-            if (expanded) {
+            if (open) {
                 var query by remember { mutableStateOf("") }
                 OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr(R.string.traffic_search)) },
                     modifier = Modifier.fillMaxWidth().testTag("traffic-search"))
                 ServiceChoices(catalog, rules.mode, list, query, busy, 64) { selection ->
                     val next = selection.services.map { it.id }
                     change(if (rules.mode == "include") rules.copy(include = next) else rules.copy(exclude = next))
-                }
-            }
-        }
-    }
-    BrandCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.automatic_route), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(rules.automatic, { change(rules.copy(automatic = it)) }, enabled = !busy)
-        }
-        Text(tr(R.string.remote_direct), style = MaterialTheme.typography.bodySmall, color = Brand.Scorpion)
-    }
-    BrandCard {
-        Text(tr(R.string.connection_methods), style = MaterialTheme.typography.titleLarge)
-        val selected = rules.methods.ifEmpty { methods }
-        MethodCheckbox(tr(R.string.all_methods), rules.methods.isEmpty(), !busy && rules.methods.isNotEmpty(),
-            "remote-all-methods", { change(rules.copy(methods = emptyList())) })
-        HorizontalDivider()
-        methods.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth()) {
-                pair.forEach { id ->
-                    val index = selected.indexOf(id)
-                    val name = connectionMethods.find { it.id == id }?.label ?: if (id == "https_proxy") "HTTPS proxy" else id
-                    val prefix = if (index >= 0 && rules.methods.isNotEmpty()) "${index + 1} · " else ""
-                    MethodCheckbox(prefix + name, index >= 0, !busy && (index < 0 || selected.size > 1),
-                        "remote-method-$id", {
-                            change(rules.copy(methods = if (index >= 0) selected - id else selected + id))
-                        }, Modifier.weight(1f))
                 }
             }
         }

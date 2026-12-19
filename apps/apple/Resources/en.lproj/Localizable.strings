@@ -189,10 +189,12 @@
 "randomize_methods" = "random method selection and order";
 "remote_all" = "all traffic uses VPN";
 "remote_applied" = "applied on the device";
-"remote_direct" = "if a connection fails, direct access may reveal your IP";
+"remote_discard" = "discard unsaved changes and reload?";
 "remote_exclude" = "selected services bypass VPN";
 "remote_include" = "only selected services use VPN";
 "remote_info" = "applies when disconnected. custom domains stay on the device";
+"remote_load_failed" = "could not load settings. swipe up at the end to retry.";
+"remote_manage" = "manage";
 "remote_none" = "open the updated app on this device to enable settings";
 "remote_selected" = "selected services";
 "remote_wait" = "changes pending. open the app on this device with VPN off";

@@ -184,10 +184,12 @@
 "randomize_methods" = "selección y orden aleatorios de métodos";
 "remote_all" = "todo el tráfico usa la VPN";
 "remote_applied" = "aplicado en el dispositivo";
-"remote_direct" = "si falla la conexión, el acceso directo puede revelar tu IP";
+"remote_discard" = "¿descartar los cambios sin guardar y volver a cargar?";
 "remote_exclude" = "los servicios seleccionados omiten la VPN";
 "remote_include" = "solo los servicios seleccionados usan la VPN";
 "remote_info" = "se aplica sin conexión. los dominios propios se conservan en el dispositivo";
+"remote_load_failed" = "no se pudo cargar. desliza hacia arriba al final de la lista.";
+"remote_manage" = "gestionar";
 "remote_none" = "abre la aplicación actualizada en el dispositivo";
 "remote_selected" = "servicios seleccionados";
 "remote_wait" = "cambios pendientes. abre la aplicación en el dispositivo con la VPN desconectada";

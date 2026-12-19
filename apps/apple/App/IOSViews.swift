@@ -4,7 +4,7 @@ import PrettyLisaCore
 
 // The phone shell follows the shared Android reference; account and tunnel state
 // still come from AppModel. macOS keeps its native sidebar and appearance.
-private enum PhoneStyle {
+enum PhoneStyle {
     static let purple = Color(red: 95 / 255, green: 34 / 255, blue: 217 / 255)
     static let chrome = Color(red: 44 / 255, green: 1 / 255, blue: 109 / 255)
     static let card = Color(red: 228 / 255, green: 228 / 255, blue: 228 / 255)
@@ -18,7 +18,7 @@ private enum PhoneStyle {
     }
 }
 
-private struct PhoneCard<Content: View>: View {
+struct PhoneCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 18, content: content)
@@ -28,7 +28,7 @@ private struct PhoneCard<Content: View>: View {
     }
 }
 
-private struct PhoneActionStyle: ButtonStyle {
+struct PhoneActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(PhoneStyle.font(17, .bold))
@@ -45,6 +45,7 @@ struct IOSRootView<Banners: View>: View {
     @ViewBuilder var banners: () -> Banners
     @AppStorage("language") private var language = "system"
     @State private var advanced = false
+    @State private var editing: Device?
     private var signedIn: Bool { model.profile != nil && !model.needsSignIn }
     private var nested: Bool { advanced || ![.home, .settings, .about].contains(model.page) }
     private var selectedTab: AppModel.Page {
@@ -77,7 +78,9 @@ struct IOSRootView<Banners: View>: View {
         .background(PhoneStyle.chrome.ignoresSafeArea())
         // The supplied reference uses fixed light cards in its purple shell in both OS themes.
         // System sheets/forms remain light too so their field contrast matches those cards.
-        .onChange(of: model.page) { _, _ in advanced = false }
+        .onChange(of: model.page) { _, _ in advanced = false; editing = nil }
+        .onChange(of: signedIn) { _, _ in editing = nil }
+        .onChange(of: model.deviceLimited) { _, _ in editing = nil }
     }
     private var header: some View {
         HStack(spacing: 10) {
@@ -122,7 +125,8 @@ struct IOSRootView<Banners: View>: View {
     private var backButton: some View {
         HStack {
             Button {
-                if advanced { advanced = false }
+                if editing != nil { editing = nil }
+                else if advanced { advanced = false }
                 else { model.page = selectedTab }
             } label: { Image(systemName: "arrow.left").font(.title2).frame(width: 44, height: 44) }
                 .accessibilityLabel(L("ios_back")).accessibilityIdentifier("nav-back")
@@ -138,7 +142,12 @@ struct IOSRootView<Banners: View>: View {
             case .home: IOSHomeView(model: model)
             case .settings: settings
             case .about: IOSAboutView(model: model)
-            case .devices: IOSDevicesView(model: model)
+            case .devices:
+                if let editing {
+                    RemoteEditor(model: model, device: editing).id(editing.id)
+                } else {
+                    IOSDevicesView(model: model) { editing = $0 }
+                }
             case .subscription: SubscriptionView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
             case .messages: MessagesView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
             case .support: SupportView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
@@ -318,8 +327,8 @@ private struct IOSHomeView: View {
 }
 
 struct IOSDevicesView: View {
-    @State private var editing: Device?
     @ObservedObject var model: AppModel
+    var manage: (Device) -> Void = { _ in }
     @State private var revoke: Device?
     var body: some View {
         PhonePage(title: L("ui_devices")) {
@@ -335,7 +344,10 @@ struct IOSDevicesView: View {
                             Text(device.device_name).font(PhoneStyle.font(18, .bold))
                             Spacer()
                             if canEdit {
-                                Label(L("ui_settings"), systemImage: "chevron.right").font(PhoneStyle.font(14))
+                                HStack(spacing: 4) {
+                                    Text(L("remote_manage"))
+                                    Image(systemName: "chevron.right")
+                                }.font(PhoneStyle.font(14, .medium)).foregroundStyle(PhoneStyle.purple)
                             }
                         }
                         if device.is_current {
@@ -352,7 +364,7 @@ struct IOSDevicesView: View {
                         date("dash_last_login", device.last_login_at)
                     }.contentShape(Rectangle())
                     if canEdit {
-                        Button { editing = device } label: { details }.buttonStyle(.plain)
+                        Button { manage(device) } label: { details }.buttonStyle(.plain)
                     } else {
                         details
                     }
@@ -363,7 +375,6 @@ struct IOSDevicesView: View {
                 }
             }
         }.refreshable { await model.loadPage() }
-            .sheet(item: $editing) { device in RemoteEditor(model: model, device: device) }
             .confirmationDialog(L("ui_revoke_access"), isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } }), titleVisibility: .visible) {
                 if let device = revoke { Button(L("ui_yes_revoke"), role: .destructive) { model.revoke(device) } }
             } message: { Text(L("ui_this_device_will_lose_account_access_revoking_this_device_ends_it")) }
