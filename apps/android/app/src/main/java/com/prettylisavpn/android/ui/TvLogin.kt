@@ -82,7 +82,7 @@ internal fun TvLogin(model: ScreenModel) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             val body = MaterialTheme.typography.bodyMedium
             Text(tr(R.string.tv_instructions), style = body, textAlign = TextAlign.Center)
-            Text(tr(R.string.ui_devices) + " → " + tr(R.string.tv_scan),
+            Text(tr(R.string.settings) + " → " + tr(R.string.ui_devices) + " → " + tr(R.string.tv_scan),
                 style = body, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)
             Text(tr(R.string.tv_login_explanation), Modifier.padding(top = 6.dp),
                 style = body, textAlign = TextAlign.Center)
