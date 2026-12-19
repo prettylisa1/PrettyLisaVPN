@@ -358,7 +358,7 @@ class AccountScreensTest {
     @Test fun remoteSettingsAppearAfterFirstSyncAndSaveOnlyTargetRules() {
         val services = kotlinx.coroutines.runBlocking { accounts.trafficServices("fake") }
         var reads = 0
-        val initial = RemoteRules("include", listOf(services.first().id), listOf(services.last().id), true, emptyList())
+        val initial = RemoteRules("include", listOf(services.first().id), listOf(services.last().id), false, listOf("sstp", "wireguard"))
         var saved: Pair<Int, RemoteRules>? = null
         compose.runOnUiThread {
             compose.activity.setContent {
@@ -380,13 +380,13 @@ class AccountScreensTest {
         compose.onNodeWithTag("remote-refresh").assertDoesNotExist()
         compose.onNodeWithTag("remote-save").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(10_500)
-        waitFor("remote-mode")
+        waitFor("traffic-mode-menu")
         compose.onNodeWithTag("traffic-mode-include").assertDoesNotExist()
         compose.onNodeWithTag("remote-automatic").assertDoesNotExist()
         compose.onNodeWithTag("traffic-search").assertDoesNotExist()
         compose.onNodeWithTag("remote-method-sstp").assertDoesNotExist()
         assertTrue(compose.onNodeWithTag("remote-save").fetchSemanticsNode().boundsInRoot.top <
-            compose.onNodeWithTag("remote-mode").fetchSemanticsNode().boundsInRoot.top)
+            compose.onNodeWithTag("traffic-mode-menu").fetchSemanticsNode().boundsInRoot.top)
         compose.onNodeWithTag("remote-save").assertIsNotEnabled()
         screenshot("remote-device-settings")
         click("traffic-services")
@@ -395,12 +395,16 @@ class AccountScreensTest {
         compose.onNodeWithTag("traffic-service-youtube").assertDoesNotExist()
         click("traffic-service-instagram")
         click("traffic-services")
-        click("remote-methods")
-        click("remote-method-sstp")
-        compose.onNodeWithTag("remote-method-wireguard").assertIsNotEnabled()
+        compose.onNodeWithTag("remote-methods").assertDoesNotExist()
+        compose.onNodeWithTag("remote-route").assertDoesNotExist()
+        click("traffic-mode-menu")
+        click("traffic-mode-all")
+        compose.onNodeWithTag("traffic-services").assertDoesNotExist()
+        click("traffic-mode-menu")
+        click("traffic-mode-include")
         click("remote-save")
         compose.runOnIdle {
-            assertEquals(7 to initial.copy(include = services.map { it.id }, methods = listOf("wireguard")), saved)
+            assertEquals(7 to initial.copy(include = services.map { it.id }), saved)
         }
     }
 
