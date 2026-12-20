@@ -66,8 +66,7 @@ struct IOSRootView<Banners: View>: View {
                     .id(advanced ? "advanced" : model.page.rawValue)
                     .environment(\.colorScheme, .light)
             } else {
-                LoginView(model: model).foregroundStyle(PhoneStyle.ink)
-                    .background(PhoneStyle.card)
+                IOSLoginView(model: model, language: language, documentLanguage: selectedLanguage.code)
                     .environment(\.colorScheme, .light)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -94,7 +93,7 @@ struct IOSRootView<Banners: View>: View {
                 Picker(L("apple_language"), selection: $language) {
                     Text(L("apple_system")).tag("system")
                     ForEach(Self.languages, id: \.code) { item in Text(item.native).tag(item.code) }
-                }
+                }.pickerStyle(.inline)
             } label: {
                 HStack(spacing: 6) {
                     Text(selectedLanguage.flag)
@@ -186,7 +185,7 @@ struct IOSRootView<Banners: View>: View {
                     tab(.about, icon: "info.circle")
                 }
             }
-            Text("frontend \(model.version) · backend \(model.backendVersion ?? L("unavailable"))")
+            Text("frontend \(PhoneVersion.display(model.version) ?? L("unavailable")) · backend \(model.backendVersion.flatMap(PhoneVersion.display) ?? L("unavailable"))")
                 .font(PhoneStyle.font(10, .medium, relativeTo: .caption)).foregroundStyle(PhoneStyle.mint)
                 .accessibilityIdentifier("component-versions")
         }.padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
@@ -220,6 +219,130 @@ private struct PhonePage<Content: View>: View {
                 if let title { Text(title).font(PhoneStyle.font(29, .bold, relativeTo: .largeTitle)).foregroundStyle(PhoneStyle.card) }
                 content()
             }.padding(20).frame(maxWidth: 720).frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct IOSLoginView: View {
+    @ObservedObject var model: AppModel
+    let language: String
+    let documentLanguage: String
+    @State private var email = ""
+    @State private var code = ""
+    @State private var validation: String?
+    @State private var forget = false
+    @FocusState private var focused: Bool
+
+    private func label(_ key: String) -> String { localized(key, language: language) }
+    private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        GeometryReader { bounds in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if model.otpSent {
+                        Button(action: changeEmail) {
+                            Image(systemName: "arrow.left").font(.title2).frame(width: 48, height: 48)
+                        }.accessibilityLabel(label("ios_back")).disabled(model.busy)
+                    }
+                    Text(label(model.otpSent ? "ui_enter_the_code" : "ui_sign_in_by_email"))
+                        .font(PhoneStyle.font(28, .semibold, relativeTo: .largeTitle))
+                        .accessibilityIdentifier("login-heading")
+                    form
+                    if model.hasLocalSession && model.error != nil && !model.otpSent {
+                        Button(label("ui_sign_in_again")) { forget = true }
+                            .accessibilityIdentifier("session-recovery")
+                    }
+                    if model.vpn.state != .disconnected {
+                        Button(label("vpn_disconnect")) { Task { await model.disconnect() } }
+                    }
+                    Spacer(minLength: 0)
+                    documents
+                }
+                .foregroundStyle(PhoneStyle.card).tint(PhoneStyle.card)
+                .padding(20).frame(maxWidth: 600, minHeight: bounds.size.height, alignment: .topLeading)
+                .frame(maxWidth: .infinity)
+            }.scrollDismissesKeyboard(.interactively)
+        }
+        .confirmationDialog(label("ui_remove_local_session"), isPresented: $forget, titleVisibility: .visible) {
+            Button(label("ui_remove_and_sign_in"), role: .destructive) { model.forget() }
+        } message: { Text(label("ui_this_removes_local_credentials_and_opens_sign_in_it_does_not_conf")) }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(model.otpSent ? String(format: label("ui_enter_the_code_sent_to_0"), address)
+                               : label("ui_we_will_email_you_a_one_time_sign_in_code"))
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                let title = label(model.otpSent ? "ui_6_digit_code" : "ui_email")
+                Text(title).font(PhoneStyle.font(14)).foregroundStyle(PhoneStyle.secondary)
+                Group {
+                    if model.otpSent {
+                        TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                            .onChange(of: code) { _, value in
+                                code = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6))
+                                validation = nil
+                            }.accessibilityIdentifier("otp")
+                    } else {
+                        TextField("", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onChange(of: email) { _, _ in validation = nil }
+                            .accessibilityIdentifier("email")
+                    }
+                }
+                .accessibilityLabel(title).focused($focused).disabled(model.busy)
+                .textFieldStyle(.plain).padding(.horizontal, 16).frame(minHeight: 56)
+                .background(.white, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(
+                    focused ? PhoneStyle.purple : Color.gray, lineWidth: focused ? 2 : 1))
+                .submitLabel(.continue).onSubmit(submit)
+                if let validation {
+                    Text(label(validation)).font(PhoneStyle.font(13)).foregroundStyle(PhoneStyle.danger)
+                }
+            }
+            if model.otpSent {
+                Button(label("ui_change_email"), action: changeEmail).disabled(model.busy)
+            }
+            Button(action: submit) {
+                Text(label(model.busy ? "processing" : model.otpSent ? "ui_sign_in" : "ui_continue"))
+                    .font(PhoneStyle.font(16, .semibold)).frame(maxWidth: .infinity, minHeight: 52)
+                    .background(model.busy ? PhoneStyle.ink.opacity(0.1) : PhoneStyle.mint,
+                                in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(model.busy).accessibilityIdentifier("auth-submit")
+        }
+        .padding(20).foregroundStyle(PhoneStyle.ink).tint(PhoneStyle.purple)
+        .background(PhoneStyle.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneStyle.lilac.opacity(0.2)))
+    }
+
+    private func changeEmail() {
+        code = ""; validation = nil; model.error = nil; model.otpSent = false
+    }
+
+    private func submit() {
+        guard !model.busy else { return }
+        if model.otpSent {
+            guard code.count == 6 else { validation = "ui_enter_all_6_digits"; return }
+            model.login(email: address, code: code)
+        } else {
+            guard address.count <= 254,
+                  address.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil
+            else { validation = "ui_enter_a_valid_email"; return }
+            model.requestOTP(address)
+        }
+        focused = false
+    }
+
+    private var documents: some View {
+        let locale = documentLanguage == "zh-Hans" ? "zh" : documentLanguage
+        let prefix = locale == "ru" ? "" : "/" + locale
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 12, alignment: .leading)], spacing: 4) {
+            ForEach(["terms", "privacy", "refunds", "payments"], id: \.self) { document in
+                Link(label("legal_" + document),
+                     destination: URL(string: "https://prettylisavpn.com\(prefix)/legal/\(document)/")!)
+                    .font(PhoneStyle.font(12)).frame(minHeight: 48).opacity(0.85)
+            }
         }
     }
 }
@@ -392,8 +515,8 @@ private struct IOSAboutView: View {
     var body: some View {
         PhonePage(title: L("about")) {
             HStack(alignment: .top, spacing: 30) {
-                version("frontend", model.version)
-                version("backend", model.backendVersion ?? L("unavailable"))
+                version("frontend", PhoneVersion.display(model.version) ?? L("unavailable"))
+                version("backend", model.backendVersion.flatMap(PhoneVersion.display) ?? L("unavailable"))
             }.foregroundStyle(PhoneStyle.card)
             PhoneCard {
                 Text("faq").font(PhoneStyle.font(18, .bold))

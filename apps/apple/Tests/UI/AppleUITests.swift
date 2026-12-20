@@ -214,11 +214,36 @@ final class AppleUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
+    func testLoginLanguageChangesInPlace() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ru)"]
+        app.launch()
+        let heading = app.staticTexts["login-heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 15))
+        XCTAssertEqual(heading.label, "вход по email")
+        app.buttons["language-picker"].tap()
+        let english = app.buttons["English"].firstMatch
+        XCTAssertTrue(english.waitForExistence(timeout: 5))
+        english.tap()
+        let translated = NSPredicate(format: "label == %@", "sign in by email")
+        expectation(for: translated, evaluatedWith: heading)
+        waitForExpectations(timeout: 5)
+        XCTAssertEqual(app.buttons["auth-submit"].label, "continue")
+        app.buttons["auth-submit"].tap()
+        XCTAssertTrue(app.staticTexts["enter a valid email."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session-recovery"].exists)
+        app.buttons["language-picker"].tap()
+        app.buttons["Русский"].firstMatch.tap()
+        app.terminate()
+    }
+
     func testDefaultLaunchShowsRealOTPForm() {
         for theme in ["light", "dark"] {
             let app = XCUIApplication(); app.launchArguments = ["-theme", theme]; app.launch()
             XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 15))
             XCTAssertFalse(app.staticTexts["simulation-banner"].exists)
+            XCTAssertFalse(app.staticTexts["SECURE_STORAGE_UNAVAILABLE"].exists)
+            XCTAssertFalse(app.buttons["session-recovery"].exists)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "real-api-login-\(theme)-no-vpn-proof"; shot.lifetime = .keepAlways; add(shot)
             app.terminate()
