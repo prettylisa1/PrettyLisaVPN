@@ -12,6 +12,7 @@ from test_relay_quota_integration import prepare_relay
 
 from prettylisavpn.client_vpn.relay_routes import Rank, route_history
 from prettylisavpn.fleet.method_check_model import RelayCheckRecord
+from prettylisavpn.fleet.model import FleetObservationRecord, FleetOperationRecord
 from prettylisavpn.fleet.relay_checks import Matrix, RelayCheckWorker, roster
 
 
@@ -62,3 +63,36 @@ async def test_claim_fencing_cleanup_and_method_isolation(vpn_state):  # noqa: F
         for method, expected in [("wireguard_relay", Rank.VERIFIED), ("vless_relay", Rank.UNKNOWN)]:
             routes = await route_history(session, method, uuid4(), uuid4(), datetime.now(UTC))
             assert routes.rank(pair) == expected
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(os.getenv("RUN_INTEGRATION_TESTS") != "1", reason="Disposable PostgreSQL")
+async def test_failed_control_node_remains_a_target_but_not_a_source(vpn_state):  # noqa: F811
+    postgres, _, _, provider, _ = vpn_state
+    await prepare_relay(postgres, provider)
+    now = datetime.now(UTC)
+    async with postgres.session() as session, session.begin():
+        matrix = await Matrix.load(session, False)
+        failed = matrix.routes[-1][1]
+        op = FleetOperationRecord(
+            node_id=failed, method="wireguard", kind="CHECK", request_key=str(uuid4())
+        )
+        session.add(op)
+        await session.flush()
+        session.add(
+            FleetObservationRecord(
+                node_id=failed,
+                operation_id=op.id,
+                method="wireguard",
+                observed_at=now,
+                data={"code": "NODE_COMMAND_FAILED"},
+            )
+        )
+    worker = RelayCheckWorker(postgres, provider, SimpleNamespace(key=None))
+    claim = await worker.claim(now)
+    assert claim and claim.target.id == failed and claim.source.id != failed
+    await worker.finish(claim, None, now)
+    assert await worker.claim(now) is None
+    recovered = await worker.claim(now + timedelta(hours=3))
+    assert recovered and recovered.source.id == failed
+    await worker.finish(recovered, None, now + timedelta(hours=3))
