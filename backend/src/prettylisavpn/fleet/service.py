@@ -200,6 +200,13 @@ class FleetService:
                 raise FleetError("fleet_operation_not_found", 404)
             return operation_view(row)
 
+    async def relay_summary(self) -> dict[str, int]:
+        from prettylisavpn.fleet.relay_checks import Matrix
+
+        async with self.postgres.session() as session:
+            matrix = await Matrix.load(session, self.settings.managed_vpn_secret is not None)
+        return matrix.summary(datetime.now(UTC))
+
     async def monitoring(self, node_id: UUID | None = None, days: int = 7) -> dict[str, Any]:
         now = datetime.now(UTC)
         end_hour = now.replace(minute=0, second=0, microsecond=0)
