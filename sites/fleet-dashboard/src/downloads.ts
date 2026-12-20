@@ -4,7 +4,7 @@ export const platformNames: Record<Platform, string> = { android: "Android", "an
 export const packageLabels: Record<Platform, string> = { android: "APK", "android-tv": "APK", windows: "EXE", chrome: "ZIP", ios: "ZIP", macos: "ZIP" };
 export const installNotes: Record<Platform, string> = {
   android: "Установите APK поверх приложения.",
-  "android-tv": "Выберите архитектуру телевизора или приставки. Установите один APK.",
+  "android-tv": "Универсальный APK для телевизоров и приставок Android TV.",
   windows: "Сохраните и запустите установщик EXE.",
   chrome: "Распакуйте ZIP. В chrome://extensions включите режим разработчика и выберите «Загрузить распакованное расширение». Защита действует только в Chrome.",
   ios: "Для Appetize и Apple Simulator скачайте ZIP «Симулятор» (iOS 17+). Для установки сборки «iPhone» нужны подпись и профиль Apple. Симулятор предназначен для проверки интерфейса; работа реального VPN на устройстве пока не подтверждена.",
@@ -29,13 +29,14 @@ export const sourceUrls: Partial<Record<Platform, string>> = {
 export const chromeInstallerUrl = "/dashboard/downloads/chrome-setup.exe";
 export const chromeInstallerNote = "Запустите EXE: он установит расширение и все компоненты подключения. Затем добавьте подготовленную папку в chrome://extensions по инструкции установщика. Права администратора не нужны. ZIP — дополнительный вариант.";
 export const simulatorUrl = "/dashboard/downloads/ios-simulator.zip";
+export const tvReleaseUrl = "https://prettylisavpn.com/downloads/android-tv-universal.apk";
 export const tvPackages = [
   { abi: "arm64-v8a", label: "ARM64", url: downloadUrls["android-tv"] },
   { abi: "armeabi-v7a", label: "ARM32", url: "/dashboard/downloads/android-tv-arm32.apk" },
   { abi: "x86_64", label: "x86-64", url: "/dashboard/downloads/android-tv-x64.apk" },
   { abi: "x86", label: "x86", url: "/dashboard/downloads/android-tv-x86.apk" },
 ] as const;
-export type Client = { tvSizes?: number[]; version: string; published_at: string; bytes: number; has_sources?: true; has_simulator?: true; installer_bytes?: number; abi?: "arm64-v8a" };
+export type Client = { version: string; published_at: string; bytes: number; has_sources?: true; has_simulator?: true; installer_bytes?: number; abi?: "arm64-v8a" };
 export type Clients = Partial<Record<Platform, Client>>;
 
 export const CHANNELS = ["production", "testing"] as const;
@@ -77,7 +78,10 @@ export function readClients(value: unknown, channel?: Channel): Clients {
     if ((platform === "ios" || platform === "macos") && client.package_kind !== "unsigned-app") continue;
     if (platform === "chrome" && client.package_kind !== "unpacked-extension") continue;
     if (platform === "android-tv") {
-      if (channel !== "testing" || client.package_kind !== "android-tv" || client.abi !== "arm64-v8a") continue;
+      if (!channel || client.backend !== channelBackends[channel]) continue;
+      if (channel === "production" && (client.build_type !== "release" || client.application_id !== "com.prettylisavpn.tv" ||
+          client.certificate_sha256 !== "7d75136bb5ed069dbaa46b5f6f8c899d0063faa22f73b7420c1aaabd47d57679")) continue;
+      if (client.package_kind !== "android-tv" || client.abi !== (channel === "testing" ? "universal" : "arm64-v8a")) continue;
       const variants = client.variants as Record<string, Record<string, unknown>> | undefined;
       const tvSizes = tvPackages.map(({ abi, url }, i) => {
         const apk = i === 0 ? client : variants?.[abi];
@@ -86,7 +90,11 @@ export function readClients(value: unknown, channel?: Channel): Clients {
       });
       if (tvSizes.includes(0) || client.sources_url !== sourceUrls[platform] ||
           typeof client.sources_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(client.sources_sha256)) continue;
-      result[platform] = { version: client.version, published_at: client.published_at, bytes: client.bytes, tvSizes, has_sources: true };
+      const apk = channel === "production" ? client.universal as Record<string, unknown> | undefined : client;
+      if (!apk || (channel === "production" && apk.url !== "/downloads/android-tv-universal.apk") ||
+          typeof apk.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(apk.sha256) ||
+          typeof apk.bytes !== "number" || !Number.isSafeInteger(apk.bytes) || apk.bytes <= 0) continue;
+      result[platform] = { version: client.version, published_at: client.published_at, bytes: apk.bytes, has_sources: true };
       continue;
     }
     result[platform] = { version: client.version, published_at: client.published_at, bytes: client.bytes };

@@ -24,7 +24,7 @@ adb shell wm density 213
 adb shell wm dismiss-keyguard
 adb shell settings put secure screensaver_enabled 0
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
-adb install tv/app-x86_64-debug.apk
+adb install tv/app-universal-debug.apk
 adb shell cmd package compile -m speed -f "$package"
 # Leanback launchers query MAIN activities then start the returned component explicitly.
 adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p "$package" | tee /tmp/tv-launchers.txt

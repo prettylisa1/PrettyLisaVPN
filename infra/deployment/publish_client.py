@@ -21,7 +21,7 @@ TV_VARIANTS = {
     "x86_64": "android-tv-x64.apk",
 }
 FILES = {
-    "android-tv": "app-arm64-v8a-debug.apk",
+    "android-tv": "app-universal-debug.apk",
     "android": "app-debug.apk",
     "windows": "PrettyLisaVPN.exe",
     "chrome": "PrettyLisaVPN-Chrome.zip",
@@ -274,13 +274,21 @@ def archive_version(payload: bytes, platform: str, *, simulator: bool = False) -
 def tv_packages(
     directory: Path, identity: dict[str, Any], primary: bytes
 ) -> tuple[dict[str, Any], dict[str, bytes]]:
+    if identity["apk_digests"].get("universal") != hashlib.sha256(primary).hexdigest():
+        raise ValueError("Universal TV APK checksum mismatch")
+    with zipfile.ZipFile(io.BytesIO(primary)) as apk:
+        libraries = {
+            item: hashlib.sha256(apk.read(item)).digest()
+            for item in apk.namelist()
+            if item.startswith("lib/")
+        }
     variants = {}
     files = {}
     for abi, name in {"arm64-v8a": DOWNLOADS["android-tv"], **TV_VARIANTS}.items():
         path = directory / f"app-{abi}-debug.apk"
         if path.is_symlink() or not 0 < path.stat().st_size <= 40_000_000:
             raise ValueError("Invalid TV APK")
-        data = primary if abi == "arm64-v8a" else path.read_bytes()
+        data = path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         if identity["apk_digests"].get(abi) != digest:
             raise ValueError("TV APK checksum mismatch")
@@ -291,6 +299,9 @@ def tv_packages(
                 f"lib/{abi}/libwg-go.so",
             }.issubset(natives):
                 raise ValueError("TV APK architecture mismatch")
+            for item in natives:
+                if libraries.pop(item, None) != hashlib.sha256(apk.read(item)).digest():
+                    raise ValueError("Universal TV library mismatch")
         if abi != "arm64-v8a":
             variants[abi] = {
                 "url": "/dashboard/downloads/" + name,
@@ -298,6 +309,8 @@ def tv_packages(
                 "sha256": digest,
             }
             files[name] = data
+    if libraries:
+        raise ValueError("Unexpected universal TV library")
     return variants, files
 
 
@@ -428,7 +441,7 @@ def validate(
             ).hexdigest()
     if television:
         variants, apks = tv_packages(directory, identity, payload)
-        entry.update(package_kind="android-tv", abi="arm64-v8a", variants=variants)
+        entry.update(package_kind="android-tv", abi="universal", variants=variants)
         companions.update(apks)
     # Optional for legacy catalogs; new Apple CI packages always include it.
     # Both variants share the parent build coordinates and corresponding sources.

@@ -315,3 +315,11 @@ legacy/C directories is insufficient. See [A/B publication](client-publication-a
 for the restricted pair receiver, HTTPS acceptance, test-channel checks and signed
 Android release path. Component versions are unchanged. Old historical publication
 examples above are not proof of the current public bytes.
+
+## Dashboard 0.25.5 → 0.25.6 · Android TV
+
+Each TV card has one download. Production requires the signed TV identity and universal metadata and links to the fixed public website APK.
+Testing requires abi=universal at the authenticated testing/android-tv.apk route.
+The development publisher compares native libraries against all four split outputs of the same build.
+Legacy per-ABI links remain available. Missing or invalid universal metadata disables the affected card.
+See the release PR for SHA, run, attempt and HTTP verification. Backend and client versions unchanged.

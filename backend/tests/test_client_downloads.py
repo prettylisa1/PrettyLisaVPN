@@ -167,6 +167,13 @@ class ClientDownloadsTests(unittest.TestCase):
                     archive.writestr(f"lib/{abi}/{library}", b"fixture")
             digests[abi] = hashlib.sha256(path.read_bytes()).hexdigest()
         api = "https://api.test.prettylisavpn.com"
+        universal = directory / "app-universal-debug.apk"
+        with zipfile.ZipFile(universal, "w") as archive:
+            for abi in digests:
+                with zipfile.ZipFile(directory / f"app-{abi}-debug.apk") as split:
+                    for name in split.namelist():
+                        archive.writestr(name, split.read(name))
+        digests["universal"] = hashlib.sha256(universal.read_bytes()).hexdigest()
         record = dict(
             platform="ANDROID_TV",
             backend=api,
@@ -177,8 +184,8 @@ class ClientDownloadsTests(unittest.TestCase):
             version_name="0.1.0",
             build_type="debug",
             application_id="com.prettylisavpn.tv.dev",
-            apk="app-arm64-v8a-debug.apk",
-            apk_sha256=digests["arm64-v8a"],
+            apk="app-universal-debug.apk",
+            apk_sha256=digests["universal"],
             apk_digests=digests,
         )
         metadata = directory / "build-identity.json"
@@ -193,6 +200,8 @@ class ClientDownloadsTests(unittest.TestCase):
         args = (directory, "android-tv", SHA, 100, 1)
         entry, _, files = PUBLISHER.validate(*args, api)
         self.assertEqual(entry["url"], "/dashboard/downloads/android-tv.apk")
+        self.assertEqual(entry["abi"], "universal")
+        self.assertEqual(entry["sha256"], record["apk_digests"]["universal"])
         self.assertEqual(set(files), {"android-tv-sources.tar.gz", *PUBLISHER.TV_VARIANTS.values()})
         if os.name != "nt":
             PUBLISHER.publish(self.root, *args, api)
@@ -212,6 +221,20 @@ class ClientDownloadsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Only testing"):
             PUBLISHER.validate(*args, prod)
         metadata.write_text(json.dumps(record))
+        universal = directory / record["apk"]
+        original = universal.read_bytes()
+        universal.write_bytes((directory / "app-x86-debug.apk").read_bytes())
+        checksum = hashlib.sha256(universal.read_bytes()).hexdigest()
+        bad = {
+            **record,
+            "apk_sha256": checksum,
+            "apk_digests": {**record["apk_digests"], "universal": checksum},
+        }
+        metadata.write_text(json.dumps(bad))
+        with self.assertRaisesRegex(ValueError, "library mismatch"):
+            PUBLISHER.validate(*args, api)
+        metadata.write_text(json.dumps(record))
+        universal.write_bytes(original)
         (directory / "app-x86-debug.apk").write_bytes(b"corrupt")
         with self.assertRaisesRegex(ValueError, "checksum"):
             PUBLISHER.validate(*args, api)
