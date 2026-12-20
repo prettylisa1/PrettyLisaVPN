@@ -32,6 +32,7 @@ import PrettyLisaCore
     @Published var busy = false
     @Published var otpSent = false
     @Published var needsSignIn = false
+    @Published private(set) var hasLocalSession = false
     @Published var country = "AUTO"
     @Published var methods = Methods.all
     @Published private(set) var traffic: TrafficSelection = {
@@ -66,7 +67,11 @@ import PrettyLisaCore
         #else
         guard let group = Bundle.main.object(forInfoDictionaryKey: "SharedKeychainGroup") as? String,
               !group.contains("$("), !group.isEmpty else { throw ClientError("SIGNING_REQUIRED") }
+        #if os(iOS)
+        vault = KeychainStore(group: PhoneKeychain.accessGroup(group, bundleID: Bundle.main.bundleIdentifier))
+        #else
         vault = KeychainStore(group: group)
+        #endif
         #endif
         #if os(iOS)
         platform = "IOS"
@@ -147,7 +152,8 @@ import PrettyLisaCore
         #endif
         do {
             backendVersion = try? WireJSON.decode(BackendVersion.self, from: await session.api.data("version")).application_version
-            if try await session.hasCredentials() { try await refresh(); await reconcileIfAllowed() }
+            hasLocalSession = try await session.hasCredentials()
+            if hasLocalSession { try await refresh(); await reconcileIfAllowed() }
         } catch { handle(error) }
     }
     func requestOTP(_ email: String) {
@@ -162,7 +168,7 @@ import PrettyLisaCore
             try await self.session.login(email: email.trimmingCharacters(in: .whitespacesAndNewlines), code: code,
                                          installation: self.vault.installationID(), platform: self.platform, name: "PrettyLisaVPN " + self.platform)
             self.resetAccount()
-            self.needsSignIn = false
+            self.hasLocalSession = true
             try await self.refresh(); await self.reconcileIfAllowed()
         }
     }
@@ -328,7 +334,7 @@ import PrettyLisaCore
         messagesLoading = false; messageAttempt = .distantPast; messageError = false; messageBusy = false
         profile = nil; billing = nil; devices = []; messages = []; countries = nil
         supportRequest = nil; supportImages = []; supportReceipt = nil; supportFrozen = false
-        otpSent = false; needsSignIn = false; page = .home
+        otpSent = false; needsSignIn = false; hasLocalSession = false; page = .home
     }
     func revoke(_ device: Device) {
         perform {
@@ -441,7 +447,10 @@ import PrettyLisaCore
 }
 
 func L(_ key: String) -> String {
-    let language = UserDefaults.standard.string(forKey: "language") ?? "system"
+    localized(key, language: UserDefaults.standard.string(forKey: "language") ?? "system")
+}
+
+func localized(_ key: String, language: String) -> String {
     let bundle = language == "system" ? Bundle.main : Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
     return bundle.localizedString(forKey: key, value: nil, table: nil)
 }
