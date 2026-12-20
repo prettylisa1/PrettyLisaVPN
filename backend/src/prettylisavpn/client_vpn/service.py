@@ -19,6 +19,7 @@ from prettylisavpn.client_vpn.domain import (
 )
 from prettylisavpn.client_vpn.methods import base_method, lease_credential, profile
 from prettylisavpn.client_vpn.model import ClientLeaseRecord
+from prettylisavpn.client_vpn.node_admission import can_admit
 from prettylisavpn.client_vpn.quota import ClientQuotaRepository
 from prettylisavpn.client_vpn.relay_routes import Rank, route_history
 from prettylisavpn.config import Settings
@@ -331,7 +332,10 @@ class ClientVpnService:
             locked = (
                 await session.scalars(
                     select(FleetNodeRecord)
-                    .where(FleetNodeRecord.id.in_([UUID(item["id"]) for item in candidates]))
+                    .where(
+                        FleetNodeRecord.id.in_([UUID(item["id"]) for item in candidates]),
+                        can_admit(now),
+                    )
                     .order_by(FleetNodeRecord.id)
                     .with_for_update()
                 )
@@ -345,8 +349,12 @@ class ClientVpnService:
                 )
                 relays: list[tuple[FleetNodeRecord, int]] = []
                 for candidate in candidates:
-                    intermediate = nodes[UUID(candidate["id"])]
-                    if not intermediate.enabled or intermediate.group != "INTERMEDIATE":
+                    intermediate = nodes.get(UUID(candidate["id"]))
+                    if (
+                        not intermediate
+                        or not intermediate.enabled
+                        or intermediate.group != "INTERMEDIATE"
+                    ):
                         continue
                     relay_method = await session.get(
                         FleetMethodRecord, (intermediate.id, "wireguard")
