@@ -316,7 +316,7 @@ for the restricted pair receiver, HTTPS acceptance, test-channel checks and sign
 Android release path. Component versions are unchanged. Old historical publication
 examples above are not proof of the current public bytes.
 
-## Dashboard 0.25.3 → 0.25.4 · Android TV
+## Dashboard 0.25.4 → 0.25.6 · Android TV
 
 Each TV card has one download. Production requires the signed TV identity and universal metadata and links to the fixed public website APK.
 Testing requires abi=universal at the authenticated testing/android-tv.apk route.

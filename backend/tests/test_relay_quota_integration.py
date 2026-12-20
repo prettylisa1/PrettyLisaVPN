@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from test_client_vpn_integration import connect, vpn_state  # noqa: F401
 from test_fleet import settings
 from test_fleet_integration import fleet_state  # noqa: F401
@@ -15,6 +15,7 @@ from prettylisavpn.client_vpn.model import ClientLeaseRecord, FreeQuotaResetReco
 from prettylisavpn.client_vpn.quota import ClientQuotaRepository
 from prettylisavpn.client_vpn.reset_quota import reset
 from prettylisavpn.fleet.domain import FleetError, NodeUpdate
+from prettylisavpn.fleet.method_check_model import MethodCheckRecord
 from prettylisavpn.fleet.model import FleetNodeRecord
 from prettylisavpn.fleet.service import FleetService
 from prettylisavpn.users.model import UserRecord
@@ -196,3 +197,65 @@ async def test_operator_allowance_rejects_invalid_amount(vpn_state, seconds):  #
     postgres, _, _, _, _ = vpn_state
     with pytest.raises(FleetError, match="QUOTA_RESET_INVALID_ALLOWANCE"):
         await reset(postgres, "irrelevant@example.com", uuid4(), datetime.now(UTC), seconds=seconds)
+
+
+@pytest.mark.parametrize(
+    "outcome", ["HANDSHAKE_FAILED", "SERVICE_CHECK_PASSED", "both_failed", "other_method"]
+)
+async def test_route_selection_uses_exact_method_and_pair(vpn_state, outcome):  # noqa: F811
+    postgres, service, _, provider, _ = vpn_state
+    first = await prepare_relay(postgres, provider)
+    now = datetime.now(UTC)
+    method = "vless_relay" if outcome == "other_method" else "wireguard_relay"
+    async with postgres.session() as session, session.begin():
+        second_node = await session.scalar(
+            select(FleetNodeRecord).where(FleetNodeRecord.host == "8.8.8.8")
+        )
+        second_node.group = "INTERMEDIATE"
+        second = second_node.id
+        exit_id = await session.scalar(
+            select(FleetNodeRecord.id).where(FleetNodeRecord.host == "1.1.1.1")
+        )
+        service.fleet.monitoring.return_value["nodes"] = [
+            {"id": str(node), "available": True, "quality": quality}
+            for node, quality in [(first, 98), (second, 55), (exit_id, 90)]
+        ]
+        passed = outcome == "SERVICE_CHECK_PASSED"
+        attempts = [
+            {
+                "relay": str(relay),
+                "node": str(exit_id),
+                "at": now.isoformat(),
+                "tested": True,
+                "code": "SERVICE_CHECK_PASSED" if passed else "HANDSHAKE_FAILED",
+            }
+            for relay in (
+                [first, second] if outcome == "both_failed" else [second if passed else first]
+            )
+        ]
+        session.add(
+            MethodCheckRecord(
+                method=method,
+                day=now.date(),
+                scheduled_at=now,
+                next_attempt_at=now,
+                attempts=attempts,
+            )
+        )
+    try:
+        if outcome == "both_failed":
+            with pytest.raises(FleetError, match="VPN_NO_AVAILABLE_RELAY"):
+                await connect(service, country="DE", method="wireguard_relay")
+            return
+        created = await connect(service, country="DE", method="wireguard_relay")
+        async with postgres.session() as session:
+            lease = await session.get(ClientLeaseRecord, UUID(created["id"]))
+            assert lease.relay_node_id == (first if outcome == "other_method" else second)
+            assert lease.node_id == exit_id
+    finally:
+        async with postgres.session() as session, session.begin():
+            await session.execute(
+                delete(MethodCheckRecord).where(
+                    MethodCheckRecord.method == method, MethodCheckRecord.day == now.date()
+                )
+            )
