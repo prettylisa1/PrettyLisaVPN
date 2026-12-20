@@ -3,22 +3,23 @@ import assert from "node:assert/strict";
 import { clock, date, TIME_ZONE_LABEL } from "../src/time.ts";
 import { tvPackages, chromeInstallerUrl, readClients, downloadUrls, sourceUrls, simulatorUrl, installNotes, channelBackends, channelUrl, loadCatalogs } from "../src/downloads.ts";
 
-test("Android TV needs a complete verified testing set with fixed local APK paths", () => {
+test("Android TV offers only the verified universal APK of its own channel", () => {
   const sha256 = "a".repeat(64);
   const variants = Object.fromEntries(tvPackages.map(({ abi, url }, i) => [abi, { url, sha256, bytes: 100 + i }]));
-  const tv = { ...variants["arm64-v8a"], abi: "arm64-v8a", variants, version: "0.1.0", package_kind: "android-tv",
+  const tv = { ...variants["arm64-v8a"], abi: "universal", variants, version: "0.1.0", package_kind: "android-tv",
     published_at: "2026-12-16T00:00:00Z", backend: channelBackends.testing, sources_sha256: sha256, sources_url: sourceUrls["android-tv"] };
   const catalog = { schema: 1, clients: { "android-tv": tv } };
-  assert.deepEqual(readClients(catalog, "testing")["android-tv"]?.tvSizes, [100, 101, 102, 103]);
-  assert.equal(channelUrl("testing", tvPackages[1].url), "/dashboard/downloads/testing/android-tv-arm32.apk");
+  assert.deepEqual(readClients(catalog, "testing")["android-tv"]?.bytes, 100);
+  assert.equal(channelUrl("testing", downloadUrls["android-tv"]), "/dashboard/downloads/testing/android-tv.apk");
   assert.deepEqual(readClients(catalog, "production"), {});
-  const release = { ...tv, backend: channelBackends.production, application_id: "com.prettylisavpn.tv",
+  assert.deepEqual(readClients({schema: 1, clients: {"android-tv": {...tv, abi: "arm64-v8a"}}}, "testing"), {});
+  const release = { ...tv, abi: "arm64-v8a", universal: { url: "/downloads/android-tv-universal.apk", bytes: 390, sha256 }, backend: channelBackends.production, application_id: "com.prettylisavpn.tv",
     build_type: "release", certificate_sha256: "7d75136bb5ed069dbaa46b5f6f8c899d0063faa22f73b7420c1aaabd47d57679" };
   const prod = { schema: 1, clients: { "android-tv": release } };
-  assert.deepEqual(readClients(prod, "production")["android-tv"]?.tvSizes, [100, 101, 102, 103]);
+  assert.deepEqual(readClients(prod, "production")["android-tv"]?.bytes, 390);
   assert.deepEqual(readClients(prod, "testing"), {});
   assert.equal(channelUrl("production", tvPackages[3].url), "/dashboard/downloads/production/android-tv-x86.apk");
-  for (const bad of [{ build_type: "debug" }, { certificate_sha256: sha256 }, { application_id: "com.prettylisavpn.tv.dev" }]) {
+  for (const bad of [{ universal: undefined }, { universal: {...release.universal, url: "https://untrusted.invalid"} }, { universal: {...release.universal, sha256: ""} }, { build_type: "debug" }, { certificate_sha256: sha256 }, { application_id: "com.prettylisavpn.tv.dev" }]) {
     assert.deepEqual(readClients({ schema: 1, clients: { "android-tv": { ...release, ...bad } } }, "production"), {});
   }
   variants["armeabi-v7a"].url = "https://untrusted.invalid/tv.apk";
