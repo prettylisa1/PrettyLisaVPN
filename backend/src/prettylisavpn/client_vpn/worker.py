@@ -25,7 +25,7 @@ from prettylisavpn.fleet.domain import (
     RelayAccess,
     VpnMethod,
 )
-from prettylisavpn.fleet.method_check_model import MethodCheckRecord
+from prettylisavpn.fleet.method_check_model import MethodCheckRecord, RelayCheckRecord
 from prettylisavpn.fleet.model import FleetMethodRecord, FleetNodeRecord, FleetOperationRecord
 from prettylisavpn.fleet.service import node_value
 from prettylisavpn.fleet.service_check_model import ServiceCheckRecord
@@ -142,6 +142,14 @@ class ClientVpnWorker:
                                     MethodCheckRecord.claim_token == locked_node.lock_owner,
                                     MethodCheckRecord.claim_until > now,
                                     MethodCheckRecord.finished_at.is_(None),
+                                )
+                            )
+                        )
+                        or bool(
+                            await session.scalar(
+                                select(RelayCheckRecord.relay_id).where(
+                                    RelayCheckRecord.claim_token == locked_node.lock_owner,
+                                    RelayCheckRecord.claim_until > now,
                                 )
                             )
                         )

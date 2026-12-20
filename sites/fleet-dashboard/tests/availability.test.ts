@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availabilityDescription, availabilityFill, combineAvailability, type AvailabilityHour, type AvailabilityStatus } from "../src/availability.ts";
+import { checkTotals, availabilityDescription, availabilityFill, combineAvailability, type AvailabilityHour, type AvailabilityStatus } from "../src/availability.ts";
 
 const at = "2026-11-06T10:00:00Z";
 const hour = (status: AvailabilityStatus, time = at, checks = 1): AvailabilityHour => ({ at: time, status, checks, modes: ["SYNTHETIC"] });
@@ -50,4 +50,25 @@ test("aligns by timestamp, treats missing hours as unknown and obeys selection",
   assert.equal(availabilityFill(combineAvailability([second])[0]), "#51d6ca");
   assert.deepEqual(combineAvailability([]), []);
   assert.deepEqual(combineAvailability([node()]), []);
+});
+
+const measured = (...states: AvailabilityStatus[]) => ({
+  ...hour("FAILED", at, states.length), measurements: states.map(status => ({ status })),
+});
+
+test("recovered hours keep the actual share on both timelines and in totals", () => {
+  const half = measured("FAILED", "HEALTHY");
+  const third = measured("FAILED", "FAILED", "HEALTHY");
+  assert.match(availabilityFill(half)!, /50.000%/);
+  assert.match(availabilityFill(third)!, /33.333%/);
+  assert.equal(availabilityDescription(half), "Успешно: 1 из 2 (50%)");
+  assert.equal(availabilityDescription(combineAvailability([node(third)])[0]), "Успешно: 1 из 3 (33,3%)");
+  assert.deepEqual(checkTotals([{ history: [half, third], successful_hours: 0, known_hours: 1 }]), { passed: 2, total: 5 });
+});
+
+test("retries do not give one server extra weight in the combined timeline", () => {
+  const [combined] = combineAvailability([node(measured("FAILED", "HEALTHY")), node(measured("HEALTHY"))]);
+  assert.match(availabilityFill(combined)!, /75.000%/);
+  assert.match(availabilityDescription(combined), /2 из 3 .*Доступен: 75%/);
+  assert.match(availabilityFill(measured("UNKNOWN", "HEALTHY"))!, /#b7aec9/);
 });
