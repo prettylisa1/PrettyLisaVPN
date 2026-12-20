@@ -18,15 +18,18 @@ assert (
 digests = {}
 versions = set()
 for element in output["elements"]:
-    (cpu,) = element["filters"]
-    abi = cpu["value"]
-    assert cpu["filterType"] == "ABI" and abi not in digests
+    abi = "universal"
+    if element["filters"]:
+        (cpu,) = element["filters"]
+        abi = cpu["value"]
+        assert cpu["filterType"] == "ABI" and abi != "universal"
+    assert abi not in digests
     assert element["outputFile"] == f"app-{abi}-debug.apk"
     versions.add((element["versionName"], element["versionCode"]))
     apk = directory / element["outputFile"]
-    assert 0 < apk.stat().st_size <= 40_000_000
+    assert 0 < apk.stat().st_size <= (140_000_000 if abi == "universal" else 40_000_000)
     digests[abi] = hashlib.sha256(apk.read_bytes()).hexdigest()
-assert set(digests) == {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
+assert set(digests) == {"arm64-v8a", "armeabi-v7a", "x86", "x86_64", "universal"}
 (version,) = versions
 record = {
     "backend": "https://api.test.prettylisavpn.com",
@@ -39,8 +42,8 @@ record = {
     "application_id": output["applicationId"],
     "version_name": version[0],
     "version_code": version[1],
-    "apk": "app-arm64-v8a-debug.apk",
-    "apk_sha256": digests["arm64-v8a"],
+    "apk": "app-universal-debug.apk",
+    "apk_sha256": digests["universal"],
     "apk_digests": digests,
 }
 (directory / "build-identity.json").write_text(json.dumps(record, indent=2) + "\n")
