@@ -11,7 +11,7 @@ import ClientDownloads from "./ClientDownloads";
 import { loadCatalogs, type DownloadCatalogs } from "./downloads";
 import { clock, date, TIME_ZONE_LABEL } from "./time";
 import { selectionSummary } from "./summary";
-import { availabilityDescription, availabilityFill, availabilityNames as names, availabilityStates, combineAvailability, type AvailabilityStatus as Status, type CombinedHour } from "./availability";
+import { checkTotals, availabilityDescription, availabilityFill, availabilityNames as names, availabilityStates, combineAvailability, type AvailabilityStatus as Status, type CombinedHour } from "./availability";
 
 type Hour = { at: string; status: Status; modes: string[]; checks: number; measurements?: Measurement[] };
 type Observation = { status: Status; mode: string; code: string; observed_at: string; active_connections: number; authorized_connections: number; handshake_ok: boolean | null; dns_ok: boolean | null; https_ok: boolean | null; egress_ok: boolean | null; connection_ms: number | null; download_mbps: number | null; upload_mbps: number | null; cleanup_confirmed: boolean };
@@ -20,7 +20,7 @@ type Snapshot = { generated_at: string; nodes: Node[]; overall: object };
 const modes: Record<string, string> = { SYNTHETIC: "Межсерверная проверка", PASSIVE: "Действующие подключения", CONTROL: "Проверка управления" };
 const number = (value: number | null | undefined, digits = 0) => value == null ? "—" : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: digits }).format(value);
 const percent = (part: number, total: number) => total ? `${number(100 * part / total, 1)}%` : "—";
-function Timeline({ history, onSelect }: { history: (Hour | CombinedHour)[]; onSelect: (hour: Hour) => void }) {
+function Timeline({ history, onSelect }: { history: (Hour | CombinedHour)[]; onSelect: (hour: Hour | CombinedHour) => void }) {
   return <div className="timeline" aria-label="Почасовая история за неделю">{history.map((hour) => <button key={hour.at} className={`hour ${hour.status}`} style={{ background: availabilityFill(hour) }} title={`${date(hour.at)} ${TIME_ZONE_LABEL} · ${availabilityDescription(hour)} · проверок: ${hour.checks}`} aria-label={`${date(hour.at)} ${TIME_ZONE_LABEL}: ${availabilityDescription(hour)}`} onClick={() => onSelect(hour)} />)}</div>;
 }
 function Proof({ label, value }: { label: string; value: boolean | null | undefined }) {
@@ -53,7 +53,8 @@ export default function Dashboard() {
   const groupNodes = snapshot?.nodes.filter(node => group === "all" || nodeGroup(node) === group) ?? [];
   const nodes = groupNodes.filter(node => selected === "all" || selected === node.id);
   const summary = selectionSummary(nodes);
-  const known = nodes.reduce((sum, node) => sum + node.known_hours, 0), expected = nodes.reduce((sum, node) => sum + node.expected_hours, 0), successful = nodes.reduce((sum, node) => sum + node.successful_hours, 0);
+  const known = nodes.reduce((sum, node) => sum + node.known_hours, 0), expected = nodes.reduce((sum, node) => sum + node.expected_hours, 0);
+  const checks = checkTotals(nodes);
   const combined = combineAvailability(nodes);
   const newest = nodes.flatMap((node) => node.latest ? [node.latest] : []).sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0];
   return <>
@@ -69,7 +70,7 @@ export default function Dashboard() {
       </button>)}</section>
       <section className="metrics" aria-label="Сводка доступности">
         <article className="metric featured"><span>Доступно сейчас</span><strong>{snapshot ? nodes.filter((node) => node.available).length : "—"}<small> / {snapshot ? nodes.length : "—"}</small></strong><p>Серверов с подтверждением</p><ShieldCheck className="metric-icon" size={57} strokeWidth={1} /></article>
-        <article className="metric"><span>Успешность за неделю</span><strong>{snapshot ? percent(successful, known) : "—"}</strong><p>Среди часов с результатом</p></article>
+        <article className="metric"><span>Успешность за неделю</span><strong>{snapshot ? percent(checks.passed, checks.total) : "—"}</strong><p>{checks.passed} из {checks.total} проверок</p></article>
         <article className="metric"><span>Покрытие наблюдениями</span><strong>{snapshot ? percent(known, expected) : "—"}</strong><p>{known} из {expected} завершённых часов</p></article>
         <article className="metric"><span>Последняя проверка</span><strong className="time">{newest ? clock(newest.observed_at) : "—"}</strong><p>{newest ? modes[newest.mode] : "Ожидаем первое наблюдение"}</p></article>
       </section>
@@ -78,7 +79,7 @@ export default function Dashboard() {
         <div><span>Медиана рейтинга</span><strong>{number(summary.rating.value, 1)} <small>/ 100</small></strong><p>Данные: {summary.rating.covered}/{nodes.length} серверов</p></div>
         <div><span>Активные устройства — сумма</span><strong>{number(summary.active.value)}</strong><p>Данные: {summary.active.covered}/{summary.active.total} серверов FREE / PREMIUM{summary.active.covered < summary.active.total ? " · неполная выборка" : ""}</p></div>
       </section>
-      <section className="panel history-panel"><div className="section-title"><div><h2>{selected !== "all" ? "История сервера" : group === "all" ? "Общая история" : `История группы ${groupNames[group]}`}</h2><p>{selected === "all" ? "Каждая отметка — час. Цветные доли показывают состояния выбранных серверов. Наведите, чтобы увидеть количество." : "Каждая отметка — час. Нажмите, чтобы посмотреть проверки сервера."}</p></div><span className="period">7 дней</span></div>
+      <section className="panel history-panel"><div className="section-title"><div><h2>{selected !== "all" ? "История сервера" : group === "all" ? "Общая история" : `История группы ${groupNames[group]}`}</h2><p>{selected === "all" ? "Каждая отметка — час. У каждого сервера равный вес. Цвета показывают доли результатов проверок за час." : "Каждая отметка — час. Цвета показывают доли результатов проверок. Нажмите для подробностей."}</p></div><span className="period">7 дней</span></div>
         {combined.length ? <><div className="days">{combined.filter((_, i) => i % 24 === 0).map((hour) => <span key={hour.at}>{date(hour.at, false)}</span>)}</div><Timeline history={combined} onSelect={hour => setFocused({ at: hour.at })} /><div className="legend">{availabilityStates.map((status) => <span key={status}><i className={status} />{names[status]}</span>)}</div></> : <div className="empty"><Clock3 size={25} /><h3>{busy ? "Получаем историю…" : "История ещё не накоплена"}</h3><p>Новые серверы появятся после регистрации и настройки. Прошедшие часы не заполняются искусственно.</p></div>}
       </section>
       <ActiveUserSpeed plan={plan} key={`active-${group}-${selected}`} nodes={nodes} refreshKey={snapshot?.generated_at ?? null} />
