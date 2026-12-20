@@ -156,22 +156,30 @@ class VpnController(
      * cleanup is authoritative. Cancellation or an owner change cannot start a new tunnel.
      */
     private suspend fun retryRemoteCleanup(id: String, operation: suspend () -> Unit) {
-        val delays = listOf(1_000L, 3_000L)
-        for (attempt in 0..delays.size) {
-            currentCoroutineContext().ensureActive()
-            if (owner() != id) throw AuthFailure("reauth_required")
-            try {
-                operation()
-                return
-            } catch (error: RemoteCleanupFailure) {
-                val transient = when (val cause = error.cause) {
-                    is AuthFailure -> cause.code in setOf("offline", "network_uncertain", "service_unavailable", "VPN_NODE_UNAVAILABLE")
-                    is VpnOperationTimeout, is IOException -> true
-                    else -> false
+        var lastFailure: RemoteCleanupFailure? = null
+        val recovered = withTimeoutOrNull(20 * 60_000L) {
+            var backoff = 1_000L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (owner() != id) throw AuthFailure("reauth_required")
+                try {
+                    operation()
+                    return@withTimeoutOrNull true
+                } catch (error: RemoteCleanupFailure) {
+                    val transient = when (val cause = error.cause) {
+                        is AuthFailure -> cause.code in setOf("offline", "network_uncertain", "service_unavailable", "VPN_NODE_UNAVAILABLE")
+                        is VpnOperationTimeout, is IOException -> true
+                        else -> false
+                    }
+                    if (!transient) throw error
+                    lastFailure = error
+                    delay(backoff)
+                    backoff = if (backoff == 1_000L) 3_000L else (backoff * 2).coerceAtMost(30_000L)
                 }
-                if (!transient || attempt == delays.size) throw error
-                delay(delays[attempt])
             }
+        }
+        if (recovered == null) {
+            throw lastFailure ?: RemoteCleanupFailure(VpnOperationTimeout(IllegalStateException("VPN_CLEANUP_RETRY_EXHAUSTED")))
         }
     }
     private suspend fun finishCleanup() {
