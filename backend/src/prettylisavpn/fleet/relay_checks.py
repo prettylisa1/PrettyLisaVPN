@@ -16,7 +16,7 @@ from prettylisavpn.connections import Postgres
 from prettylisavpn.fleet.domain import Node, Observation
 from prettylisavpn.fleet.managed import ManagedVpnMethod
 from prettylisavpn.fleet.method_check_model import MethodCheckRecord, RelayCheckRecord
-from prettylisavpn.fleet.model import FleetMethodRecord, FleetNodeRecord
+from prettylisavpn.fleet.model import FleetMethodRecord, FleetNodeRecord, FleetObservationRecord
 from prettylisavpn.fleet.service import node_value
 from prettylisavpn.fleet.wireguard import WireGuardMethod
 
@@ -132,6 +132,19 @@ class RelayCheckWorker:
                 >= 2
             ):
                 return None
+            # A node with a failed control command remains a target, but cannot
+            # provide evidence about unrelated routes until it recovers.
+            obs = FleetObservationRecord
+            unreachable = {
+                node_id
+                for node_id, code in await session.execute(
+                    select(obs.node_id, obs.data["code"].astext)
+                    .where(obs.observed_at.between(now - 2 * FRESH, now))
+                    .distinct(obs.node_id)
+                    .order_by(obs.node_id, obs.observed_at.desc(), obs.id.desc())
+                )
+                if code == "NODE_COMMAND_FAILED"
+            }
             # Use the same short row locks as admissions. Never compete with a customer claim.
             available = {
                 n.id: n
@@ -162,7 +175,11 @@ class RelayCheckWorker:
                     continue
                 engine = "wireguard" if method == "wireguard_relay" else "managed"
                 sources = [
-                    i for i in available if i not in (relay, target) and (i, engine) in matrix.ready
+                    i
+                    for i in available
+                    if i not in unreachable
+                    and i not in (relay, target)
+                    and (i, engine) in matrix.ready
                 ]
                 if not sources:
                     continue
