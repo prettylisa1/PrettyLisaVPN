@@ -120,3 +120,31 @@ async def test_non_target_errors_and_unknowns_never_quarantine(vpn_state):  # no
             )
             == target
         )
+
+
+async def test_new_direct_connection_uses_healthy_alternative(vpn_state):  # noqa: F811
+    postgres, service, worker, provider, _ = vpn_state
+    async with postgres.session() as session, session.begin():
+        preferred = await session.scalar(
+            select(FleetNodeRecord).where(FleetNodeRecord.host == "1.1.1.1")
+        )
+        alternate = await session.scalar(
+            select(FleetNodeRecord).where(FleetNodeRecord.host == "9.9.9.9")
+        )
+        alternate.group, alternate.is_available_for_free = "FREE", True
+        preferred_id, alternate_id = preferred.id, alternate.id
+    service.fleet.monitoring.return_value = {
+        "nodes": [
+            {"id": str(preferred_id), "available": True, "quality": 100},
+            {"id": str(alternate_id), "available": True, "quality": 70},
+        ]
+    }
+    now = datetime.now(UTC)
+    for age in (240, 180, 120):
+        await record(
+            postgres, preferred_id, alternate_id, now - timedelta(seconds=age), "target-failure"
+        )
+    replacement = await connect(service, country="DE")
+    assert await worker.tick()
+    assert provider.grant_access.await_args.args[0].id == alternate_id
+    assert (await service.get("token", UUID(replacement["id"])))["status"] == "READY"
