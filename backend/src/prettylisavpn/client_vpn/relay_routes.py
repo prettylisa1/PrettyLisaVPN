@@ -8,7 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from prettylisavpn.client_vpn.model import ClientLeaseRecord
-from prettylisavpn.fleet.method_check_model import MethodCheckRecord
+from prettylisavpn.fleet.method_check_model import MethodCheckRecord, RelayCheckRecord
 from prettylisavpn.fleet.model import FleetObservationRecord
 
 type Pair = tuple[UUID, UUID]  # relay, exit
@@ -35,6 +35,7 @@ class Routes:
             return
         if code not in FAILURES and code not in {
             "FULL_CHECK_PASSED",
+            "MANAGED_CHECK_PASSED",
             "SERVICE_CHECK_PASSED",
             "VERIFIED",
         }:
@@ -56,6 +57,15 @@ async def route_history(
     session: AsyncSession, method: str, user: UUID, device: UUID, now: datetime
 ) -> Routes:
     routes = Routes(now)
+    for row in await session.scalars(
+        select(RelayCheckRecord).where(
+            RelayCheckRecord.method == method,
+            RelayCheckRecord.checked_at >= now - WINDOW,
+            RelayCheckRecord.status.in_(("HEALTHY", "FAILED")),
+        )
+    ):
+        if row.checked_at and row.code:
+            routes.record((row.relay_id, row.exit_id), row.checked_at, row.code)
     # A probe initiated by a relay towards an exit tests the forwarding direction.
     # Reverse node checks and other managed protocols are not equivalent.
     if method == "wireguard_relay":

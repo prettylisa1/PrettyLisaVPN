@@ -275,6 +275,7 @@ async def test_all_fleet_routes_delegate_and_monitoring_is_read_only():
     fleet.enqueue.return_value = {"status": "QUEUED"}
     fleet.operation.return_value = {"status": "SUCCEEDED"}
     fleet.monitoring.return_value = {"nodes": [], "overall": {}}
+    fleet.relay_summary.return_value = {"total": 176}
     app = create_app(settings(), postgres=AsyncMock(), valkey=AsyncMock(), fleet=fleet)
     identifier = str(uuid4())
     async with (
@@ -310,6 +311,7 @@ async def test_all_fleet_routes_delegate_and_monitoring_is_read_only():
         assert (await client.post(base + "/checks")).status_code == 403
     assert fleet.enqueue.await_count == 2
     fleet.monitoring.assert_awaited_once_with(None, 7)
+    fleet.relay_summary.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize(

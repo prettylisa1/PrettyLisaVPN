@@ -26,7 +26,7 @@ from prettylisavpn.connections import Postgres
 from prettylisavpn.devices.domain import DevicePlatform, DeviceStatus
 from prettylisavpn.devices.model import DeviceRecord
 from prettylisavpn.fleet.domain import FleetError, proxy_address_supported
-from prettylisavpn.fleet.method_check_model import MethodCheckRecord
+from prettylisavpn.fleet.method_check_model import MethodCheckRecord, RelayCheckRecord
 from prettylisavpn.fleet.model import FleetMethodRecord, FleetNodeRecord
 from prettylisavpn.fleet.service import FleetService
 from prettylisavpn.fleet.shared_policy import (
@@ -374,6 +374,14 @@ class ClientVpnService:
                                 select(MethodCheckRecord.relay_port).where(
                                     MethodCheckRecord.relay_node_id == intermediate.id,
                                     MethodCheckRecord.reserved_until > now,
+                                )
+                            )
+                        )
+                        ports.update(
+                            await session.scalars(
+                                select(RelayCheckRecord.relay_port).where(
+                                    RelayCheckRecord.relay_id == intermediate.id,
+                                    RelayCheckRecord.reserved_until > now,
                                 )
                             )
                         )
