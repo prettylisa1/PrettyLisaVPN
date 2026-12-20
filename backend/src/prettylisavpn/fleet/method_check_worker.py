@@ -16,7 +16,7 @@ from prettylisavpn.connections import Postgres
 from prettylisavpn.fleet.daily_checks import finish_attempt
 from prettylisavpn.fleet.domain import Node, Observation, proxy_address_supported
 from prettylisavpn.fleet.managed import ManagedVpnMethod
-from prettylisavpn.fleet.method_check_model import MethodCheckRecord
+from prettylisavpn.fleet.method_check_model import MethodCheckRecord, RelayCheckRecord
 from prettylisavpn.fleet.method_checks import Route, choose_route
 from prettylisavpn.fleet.model import FleetMethodRecord, FleetNodeRecord
 from prettylisavpn.fleet.service import node_value
@@ -218,6 +218,14 @@ class MethodCheckWorker:
                         select(MethodCheckRecord.relay_port).where(
                             MethodCheckRecord.relay_node_id == relay_id,
                             MethodCheckRecord.reserved_until > now,
+                        )
+                    )
+                )
+                ports.update(
+                    await session.scalars(
+                        select(RelayCheckRecord.relay_port).where(
+                            RelayCheckRecord.relay_id == relay_id,
+                            RelayCheckRecord.reserved_until > now,
                         )
                     )
                 )
