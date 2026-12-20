@@ -11,16 +11,16 @@ import ClientDownloads from "./ClientDownloads";
 import { loadCatalogs, type DownloadCatalogs } from "./downloads";
 import { clock, date, TIME_ZONE_LABEL } from "./time";
 import { selectionSummary } from "./summary";
-import { availabilityDescription, availabilityFill, availabilityNames as names, availabilityStates, combineAvailability, type AvailabilityStatus as Status, type CombinedHour } from "./availability";
+import { checkTotals, availabilityDescription, availabilityFill, availabilityNames as names, availabilityStates, combineAvailability, type AvailabilityStatus as Status, type CombinedHour } from "./availability";
 
 type Hour = { at: string; status: Status; modes: string[]; checks: number; measurements?: Measurement[] };
 type Observation = { status: Status; mode: string; code: string; observed_at: string; active_connections: number; authorized_connections: number; handshake_ok: boolean | null; dns_ok: boolean | null; https_ok: boolean | null; egress_ok: boolean | null; connection_ms: number | null; download_mbps: number | null; upload_mbps: number | null; cleanup_confirmed: boolean };
 type Node = { group?: Group; is_available_for_free?: boolean; id: string; name: string; country_code: string; configuration_state: string; quality: number; available: boolean; confidence: string; capacity: number; latest: Observation | null; latest_source_id: string | null; last_full_check_at: string | null; next_check_at: string | null; history: Hour[]; expected_hours: number; known_hours: number; successful_hours: number };
-type Snapshot = { generated_at: string; nodes: Node[]; overall: object };
+type Snapshot = { generated_at: string; nodes: Node[]; overall: object; relay_checks?: { total: number; pending: number; healthy: number; failed: number; unknown: number; running: number } };
 const modes: Record<string, string> = { SYNTHETIC: "Межсерверная проверка", PASSIVE: "Действующие подключения", CONTROL: "Проверка управления" };
 const number = (value: number | null | undefined, digits = 0) => value == null ? "—" : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: digits }).format(value);
 const percent = (part: number, total: number) => total ? `${number(100 * part / total, 1)}%` : "—";
-function Timeline({ history, onSelect }: { history: (Hour | CombinedHour)[]; onSelect: (hour: Hour) => void }) {
+function Timeline({ history, onSelect }: { history: (Hour | CombinedHour)[]; onSelect: (hour: Hour | CombinedHour) => void }) {
   return <div className="timeline" aria-label="Почасовая история за неделю">{history.map((hour) => <button key={hour.at} className={`hour ${hour.status}`} style={{ background: availabilityFill(hour) }} title={`${date(hour.at)} ${TIME_ZONE_LABEL} · ${availabilityDescription(hour)} · проверок: ${hour.checks}`} aria-label={`${date(hour.at)} ${TIME_ZONE_LABEL}: ${availabilityDescription(hour)}`} onClick={() => onSelect(hour)} />)}</div>;
 }
 function Proof({ label, value }: { label: string; value: boolean | null | undefined }) {
@@ -53,7 +53,8 @@ export default function Dashboard() {
   const groupNodes = snapshot?.nodes.filter(node => group === "all" || nodeGroup(node) === group) ?? [];
   const nodes = groupNodes.filter(node => selected === "all" || selected === node.id);
   const summary = selectionSummary(nodes);
-  const known = nodes.reduce((sum, node) => sum + node.known_hours, 0), expected = nodes.reduce((sum, node) => sum + node.expected_hours, 0), successful = nodes.reduce((sum, node) => sum + node.successful_hours, 0);
+  const known = nodes.reduce((sum, node) => sum + node.known_hours, 0), expected = nodes.reduce((sum, node) => sum + node.expected_hours, 0);
+  const checks = checkTotals(nodes);
   const combined = combineAvailability(nodes);
   const newest = nodes.flatMap((node) => node.latest ? [node.latest] : []).sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0];
   return <>
@@ -67,9 +68,15 @@ export default function Dashboard() {
         <span>{groupNames[summary.group]}</span><strong>{summary.available} / {summary.servers} <small>доступно</small></strong><p>{summary.active != null && <>Активных: {summary.active} · </>}Успешность: {summary.availability == null ? "—" : number(summary.availability, 1) + "%"}</p>
         {summary.group === "INTERMEDIATE" && <p>Только транзит, без выбора в клиенте</p>}
       </button>)}</section>
+      {snapshot?.relay_checks && <section className="panel relay-checks" aria-label="Проверки маршрутов">
+        <strong>Через промежуточные серверы · вся сеть за час</strong>
+        <span>Проверено {snapshot.relay_checks.total - snapshot.relay_checks.pending} из {snapshot.relay_checks.total}</span>
+        <progress aria-label="Покрытие маршрутов" value={snapshot.relay_checks.total - snapshot.relay_checks.pending} max={snapshot.relay_checks.total || 1} />
+        <span>Успешно {snapshot.relay_checks.healthy} · Ошибки {snapshot.relay_checks.failed} · Без подтверждения {snapshot.relay_checks.unknown} · В работе {snapshot.relay_checks.running}</span>
+      </section>}
       <section className="metrics" aria-label="Сводка доступности">
         <article className="metric featured"><span>Доступно сейчас</span><strong>{snapshot ? nodes.filter((node) => node.available).length : "—"}<small> / {snapshot ? nodes.length : "—"}</small></strong><p>Серверов с подтверждением</p><ShieldCheck className="metric-icon" size={57} strokeWidth={1} /></article>
-        <article className="metric"><span>Успешность за неделю</span><strong>{snapshot ? percent(successful, known) : "—"}</strong><p>Среди часов с результатом</p></article>
+        <article className="metric"><span>Успешность за неделю</span><strong>{snapshot ? percent(checks.passed, checks.total) : "—"}</strong><p>{checks.passed} из {checks.total} проверок</p></article>
         <article className="metric"><span>Покрытие наблюдениями</span><strong>{snapshot ? percent(known, expected) : "—"}</strong><p>{known} из {expected} завершённых часов</p></article>
         <article className="metric"><span>Последняя проверка</span><strong className="time">{newest ? clock(newest.observed_at) : "—"}</strong><p>{newest ? modes[newest.mode] : "Ожидаем первое наблюдение"}</p></article>
       </section>
@@ -78,7 +85,7 @@ export default function Dashboard() {
         <div><span>Медиана рейтинга</span><strong>{number(summary.rating.value, 1)} <small>/ 100</small></strong><p>Данные: {summary.rating.covered}/{nodes.length} серверов</p></div>
         <div><span>Активные устройства — сумма</span><strong>{number(summary.active.value)}</strong><p>Данные: {summary.active.covered}/{summary.active.total} серверов FREE / PREMIUM{summary.active.covered < summary.active.total ? " · неполная выборка" : ""}</p></div>
       </section>
-      <section className="panel history-panel"><div className="section-title"><div><h2>{selected !== "all" ? "История сервера" : group === "all" ? "Общая история" : `История группы ${groupNames[group]}`}</h2><p>{selected === "all" ? "Каждая отметка — час. Цветные доли показывают состояния выбранных серверов. Наведите, чтобы увидеть количество." : "Каждая отметка — час. Нажмите, чтобы посмотреть проверки сервера."}</p></div><span className="period">7 дней</span></div>
+      <section className="panel history-panel"><div className="section-title"><div><h2>{selected !== "all" ? "История сервера" : group === "all" ? "Общая история" : `История группы ${groupNames[group]}`}</h2><p>{selected === "all" ? "Каждая отметка — час. У каждого сервера равный вес. Цвета показывают доли результатов проверок за час." : "Каждая отметка — час. Цвета показывают доли результатов проверок. Нажмите для подробностей."}</p></div><span className="period">7 дней</span></div>
         {combined.length ? <><div className="days">{combined.filter((_, i) => i % 24 === 0).map((hour) => <span key={hour.at}>{date(hour.at, false)}</span>)}</div><Timeline history={combined} onSelect={hour => setFocused({ at: hour.at })} /><div className="legend">{availabilityStates.map((status) => <span key={status}><i className={status} />{names[status]}</span>)}</div></> : <div className="empty"><Clock3 size={25} /><h3>{busy ? "Получаем историю…" : "История ещё не накоплена"}</h3><p>Новые серверы появятся после регистрации и настройки. Прошедшие часы не заполняются искусственно.</p></div>}
       </section>
       <ActiveUserSpeed plan={plan} key={`active-${group}-${selected}`} nodes={nodes} refreshKey={snapshot?.generated_at ?? null} />
