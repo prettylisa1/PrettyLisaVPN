@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 
 from prettylisavpn.auth.session_service import AccessIdentity
 from prettylisavpn.client_vpn.domain import NODE_TTL_SECONDS, SETUP_TIMEOUT_SECONDS
@@ -35,6 +35,7 @@ from prettylisavpn.subscriptions.repository import SubscriptionRepository
 from prettylisavpn.users.model import UserRecord
 
 logger = logging.getLogger(__name__)
+CLEANUP_ALERT_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -354,8 +355,39 @@ class ClientVpnWorker:
             )
         return True
 
+    async def report_delayed_cleanup(self, now: datetime) -> None:
+        # Emit only operational aggregates; no client identifiers or keys.
+        cutoff = now - timedelta(seconds=CLEANUP_ALERT_SECONDS)
+        async with self.postgres.session() as session:
+            count, oldest = (
+                await session.execute(
+                    select(
+                        func.count(ClientLeaseRecord.id),
+                        func.min(ClientLeaseRecord.disconnected_at),
+                    ).where(
+                        ClientLeaseRecord.status == "REVOKING",
+                        ClientLeaseRecord.removed_at.is_(None),
+                        ClientLeaseRecord.disconnected_at <= cutoff,
+                    )
+                )
+            ).one()
+        if count and oldest:
+            logger.warning(
+                "client_vpn_cleanup_delayed pending=%d oldest_seconds=%d",
+                count,
+                int((now - oldest).total_seconds()),
+            )
+
     async def run(self, stop: asyncio.Event) -> None:
+        next_report = 0.0
+        loop = asyncio.get_running_loop()
         while not stop.is_set():
+            if loop.time() >= next_report:
+                next_report = loop.time() + CLEANUP_ALERT_SECONDS
+                try:
+                    await self.report_delayed_cleanup(datetime.now(UTC))
+                except Exception:
+                    logger.warning("client_vpn_cleanup_report_failed")
             try:
                 if await self.tick():
                     continue

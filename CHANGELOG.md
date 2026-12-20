@@ -6,6 +6,12 @@
 
 ## Unreleased
 
+### VPN connection recovery
+
+- Backend 1.9.4 to 1.9.5: exclude nodes from new VPN admissions after three target-side control failures, until a later verified data-path check confirms recovery. Existing tunnels, API contract and database schema are unchanged.
+- The client VPN worker reports the count and oldest age of sessions awaiting confirmed cleanup for at least one minute. Neither a timeout nor a failed command is proof that a grant was removed.
+- Android 1.3.8 (92) and Android TV 0.3.4 (10): retry transient cleanup failures without starting another tunnel until the previous session is confirmed closed.
+
 ### Dashboard 0.25.5 → 0.25.6
 
 Android TV на странице доступности серверов скачивается одной кнопкой в каждом контуре.
