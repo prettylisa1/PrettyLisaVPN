@@ -122,8 +122,8 @@ class RecoveryTest {
         val controller = VpnController({ "owner" }, backgroundScope, listOf(adapter), recovery = adapter)
         controller.connect("AUTO")
         runCurrent()
-        advanceTimeBy(4_000); runCurrent()
-        assertEquals(3, cleanups)
+        advanceTimeBy(20 * 60_000L); runCurrent()
+        assertTrue(cleanups in 40..45)
         assertEquals(0, connects)
         assertEquals(VpnError.CLEANUP, controller.status.value.error)
     }
@@ -191,6 +191,61 @@ class RecoveryTest {
         advanceTimeBy(1_010); runCurrent()
         assertEquals(listOf("initial", "cleanup", "cleanup", "replacement"), events)
         assertEquals(second.method, controller.status.value.method)
+    }
+
+
+    @Test fun delayedServerClosureResumesOriginalConnectAfterNearlyNineteenMinutes() = runTest {
+        val closureTime = 18 * 60_000L + 41_000L
+        var confirmed = false
+        var connects = 0
+        val adapter = object : ConnectionAdapter {
+            override val method = VpnMethod("wireguard_relay", "WireGuard+")
+            override suspend fun recover() {
+                if (testScheduler.currentTime < closureTime) {
+                    throw RemoteCleanupFailure(VpnOperationTimeout(IllegalStateException()))
+                }
+                confirmed = true
+            }
+            override suspend fun connect(country: String): ConnectionResult {
+                check(confirmed)
+                connects++
+                return ConnectionResult.Verified
+            }
+            override suspend fun disconnect() {}
+        }
+        val controller = VpnController({ "owner" }, backgroundScope, listOf(adapter), recovery = adapter)
+        controller.connect("AUTO"); runCurrent()
+        advanceTimeBy(closureTime - 1); runCurrent()
+        assertEquals(0, connects)
+        assertEquals(VpnPhase.CONNECTING, controller.status.value.phase)
+        assertNull(controller.status.value.attempt)
+        advanceTimeBy(30_000); runCurrent()
+        assertEquals(1, connects)
+        assertEquals(VpnPhase.CONNECTED, controller.status.value.phase)
+    }
+
+    @Test fun ownerChangeCancelsQueuedStartupCleanupRetry() = runTest {
+        var id = "first"
+        var cleanups = 0
+        var connects = 0
+        val adapter = object : ConnectionAdapter {
+            override val method = VpnMethod("wireguard", "WireGuard")
+            override suspend fun recover() {
+                cleanups++
+                throw RemoteCleanupFailure(AuthFailure("offline"))
+            }
+            override suspend fun connect(country: String): ConnectionResult {
+                connects++
+                return ConnectionResult.Verified
+            }
+            override suspend fun disconnect() {}
+        }
+        val controller = VpnController({ id }, backgroundScope, listOf(adapter), recovery = adapter)
+        controller.connect("AUTO"); runCurrent()
+        id = "second"
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(1, cleanups)
+        assertEquals(0, connects)
     }
 
 }
