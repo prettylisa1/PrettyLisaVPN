@@ -1,9 +1,9 @@
 package com.prettylisavpn.android.vpn
 
 import com.prettylisavpn.android.auth.AuthFailure
-import com.prettylisavpn.android.data.readWithNetworkGrace
 import com.prettylisavpn.android.diagnostics.*
 
+import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,9 +67,9 @@ class VpnController(
                 }
                 startupRecovery?.join()
                 if (owner() != id) { mutable.value = VpnStatus(); return@launch }
-                if (remoteCleanupPending) finishCleanup()
+                if (remoteCleanupPending) retryRemoteCleanup(id) { finishCleanup() }
                 if (recovery != null && recoveredOwner != id) {
-                    try { recoverStartup(id) }
+                    try { retryRemoteCleanup(id) { recoverStartup(id) } }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) {
                         mutable.value = VpnStatus(error = VpnError.CLEANUP)
@@ -136,7 +136,7 @@ class VpnController(
                     ensureActive()
                     if (broken) preference.failedAfterConnection(adapter.method.id)
                     mutable.value = VpnStatus(VpnPhase.RECONNECTING, method = adapter.method)
-                    finishCleanup(retryNetwork = broken)
+                    if (broken) retryRemoteCleanup(id) { finishCleanup() } else finishCleanup()
                     ensureActive()
                     if (!broken || owner() != id) { mutable.value = VpnStatus(VpnPhase.FAILED, VpnError.ACCESS); return@launch }
                     val instant = elapsedMillis()
@@ -151,18 +151,43 @@ class VpnController(
             catch (error: Exception) { reportCleanupFailure(error) }
         }
     }
-    private suspend fun finishCleanup(retryNetwork: Boolean = false) {
+    /**
+     * A retry is for the same old lease only. Adapter recovery does not return until
+     * cleanup is authoritative. Cancellation or an owner change cannot start a new tunnel.
+     */
+    private suspend fun retryRemoteCleanup(id: String, operation: suspend () -> Unit) {
+        var lastFailure: RemoteCleanupFailure? = null
+        val recovered = withTimeoutOrNull(20 * 60_000L) {
+            var backoff = 1_000L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (owner() != id) throw AuthFailure("reauth_required")
+                try {
+                    operation()
+                    return@withTimeoutOrNull true
+                } catch (error: RemoteCleanupFailure) {
+                    val transient = when (val cause = error.cause) {
+                        is AuthFailure -> cause.code in setOf("offline", "network_uncertain", "service_unavailable", "VPN_NODE_UNAVAILABLE")
+                        is VpnOperationTimeout, is IOException -> true
+                        else -> false
+                    }
+                    if (!transient) throw error
+                    lastFailure = error
+                    delay(backoff)
+                    backoff = if (backoff == 1_000L) 3_000L else (backoff * 2).coerceAtMost(30_000L)
+                }
+            }
+        }
+        if (recovered == null) {
+            throw lastFailure ?: RemoteCleanupFailure(VpnOperationTimeout(IllegalStateException("VPN_CLEANUP_RETRY_EXHAUSTED")))
+        }
+    }
+    private suspend fun finishCleanup() {
         try {
             withContext(NonCancellable) { active?.disconnect() }
         } catch (error: RemoteCleanupFailure) {
             remoteCleanupPending = true
-            if (!retryNetwork) throw error
-            // Local shutdown succeeded. Retry the idempotent lease revocation
-            // while the system's default network settles.
-            readWithNetworkGrace(now = elapsedMillis) {
-                try { withContext(NonCancellable) { active?.disconnect() } }
-                catch (retry: RemoteCleanupFailure) { throw (retry.cause as? AuthFailure ?: retry) }
-            }
+            throw error
         }
         active = null
         remoteCleanupPending = false
