@@ -2,8 +2,12 @@
 
 Тестовый контур. База 0.11.4, develop 7c2677041d0d2bc1e6ab5469d1e8f4ca8d4ae69d.
 MINOR за переработку экрана входа. macOS 0.11.4, Android и backend без изменений.
-Миграций и новых API нет. Фактические SHA, run/attempt, результаты CI и установки
-фиксируются в PR отдельно от этой исходной базы.
+Миграций и новых API нет. Продуктовый SHA `567d640736cda2df0c7324b26ea48f4007843ac6` совпадает с SHA
+[сборки ветки](https://github.com/romankenig/PrettyLisaVPN/actions/runs/50613635527),
+attempt 1, архив PrettyLisaVPN-iOS-device-unsigned.zip. 42 теста Swift и по 9 тестов
+на двух симуляторах прошли. [Проверка PR](https://github.com/romankenig/PrettyLisaVPN/actions/runs/50613640539)
+использовала временный merge SHA `5bc2e0dd9a9527ee2dc9172ea9b3c528a43339b6`,
+attempt 1. Итоги интеграции и установки — [PR №277](https://github.com/romankenig/PrettyLisaVPN/pull/277).
 
 ## Экран входа
 

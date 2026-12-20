@@ -20,6 +20,7 @@ from prettylisavpn.client_vpn.domain import (
 from prettylisavpn.client_vpn.methods import base_method, lease_credential, profile
 from prettylisavpn.client_vpn.model import ClientLeaseRecord
 from prettylisavpn.client_vpn.quota import ClientQuotaRepository
+from prettylisavpn.client_vpn.relay_routes import Rank, route_history
 from prettylisavpn.config import Settings
 from prettylisavpn.connections import Postgres
 from prettylisavpn.devices.domain import DevicePlatform, DeviceStatus
@@ -336,9 +337,13 @@ class ClientVpnService:
                 )
             ).all()
             nodes = {node.id: node for node in locked}
-            relay: FleetNodeRecord | None = None
-            relay_port: int | None = None
+            ranks: dict[UUID, Rank] = {}
+            choices: dict[UUID, tuple[FleetNodeRecord, int]] = {}
             if data.method.endswith("_relay"):
+                routes = await route_history(
+                    session, data.method, identity.user_id, identity.device_id, now
+                )
+                relays: list[tuple[FleetNodeRecord, int]] = []
                 for candidate in candidates:
                     intermediate = nodes[UUID(candidate["id"])]
                     if not intermediate.enabled or intermediate.group != "INTERMEDIATE":
@@ -377,12 +382,20 @@ class ClientVpnService:
                             if self.settings.fleet_shared_nodes
                             else range(20000, 30000)
                         )
-                        relay_port = next((port for port in port_range if port not in ports), None)
-                        if relay_port is not None:
-                            relay = intermediate
-                            break
-                if relay is None:
+                        port = next((port for port in port_range if port not in ports), None)
+                        if port is not None:
+                            relays.append((intermediate, port))
+                if not relays:
                     raise FleetError("VPN_NO_AVAILABLE_RELAY", 503)
+                for exit_id, exit_node in nodes.items():
+                    if exit_node.group == "INTERMEDIATE":
+                        continue
+                    rank, index = min(
+                        (routes.rank((entry.id, exit_id)), i) for i, (entry, _) in enumerate(relays)
+                    )
+                    ranks[exit_id] = rank
+                    choices[exit_id] = relays[index]
+                candidates.sort(key=lambda item: ranks.get(UUID(item["id"]), Rank.FAILED))
             for candidate in candidates:
                 node = nodes.get(UUID(candidate["id"]))
                 if (
@@ -446,6 +459,12 @@ class ClientVpnService:
                         )
                     except FleetError:
                         continue
+                relay: FleetNodeRecord | None = None
+                relay_port: int | None = None
+                if data.method.endswith("_relay"):
+                    if ranks[node.id] == Rank.FAILED:
+                        raise FleetError("VPN_NO_AVAILABLE_RELAY", 503)
+                    relay, relay_port = choices[node.id]
                 row = ClientLeaseRecord(
                     id=lease_id(self.settings.fleet_shared_nodes),
                     source_country=request_country.get(),
