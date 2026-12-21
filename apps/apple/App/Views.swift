@@ -229,7 +229,7 @@ struct DevicesView: View {
     }
 }
 
-private struct PackagePicker: View {
+struct PackagePicker: View {
     let cards: [NativeCard]
     let context: CheckoutContext
     let renew: Bool

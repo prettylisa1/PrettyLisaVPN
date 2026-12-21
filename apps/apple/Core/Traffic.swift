@@ -4,6 +4,10 @@ public enum TrafficMode: String, Codable, CaseIterable, Sendable { case all, inc
 public struct TrafficService: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
+    public var icon: String? = nil
+    public var slug: String? = nil
+    public var category: String? = nil
+    public var popularity_rank: Int? = nil
     public let domains: [String]
     public let ipv4_cidrs: [String]?
 }
