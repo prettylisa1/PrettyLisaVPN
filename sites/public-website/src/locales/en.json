@@ -52,7 +52,7 @@
       "ios": "iOS",
       "macos": "macOS",
       "linux": "Linux",
-      "android-tv": "TV",
+      "android-tv": "Android TV",
       "chrome": "Chrome"
     },
     "descriptions": {
@@ -67,6 +67,14 @@
     "account": "one account"
   },
   "download": {
+    "tv": {
+      "intro": "one APK for TVs and set-top boxes running Android TV 8.0 or later. Android selects the right architecture automatically.",
+      "steps": [
+        "copy the APK to your TV via USB or download it on the TV. open the file and confirm installation.",
+        "in PrettyLisaVPN on your phone, open settings → devices and scan the QR code on the TV. you can also sign in by email.",
+        "select connect on the TV home screen and allow the VPN connection."
+      ]
+    },
     "title": "for",
     "text": "download the installer directly from the website and sign in with a code sent to your email.",
     "file": "download file",
@@ -100,7 +108,7 @@
       "chrome": "chrome web store",
       "flathub": "flathub"
     },
-    "chromeText": "download the extension archive. it protects traffic in regular browser tabs.",
+    "chromeText": "the extension protects traffic in browser tabs.",
     "chromeSteps": [
       "extract the zip into a permanent folder. keep that folder in place after installation.",
       "open chrome://extensions, enable developer mode and choose “load unpacked”. select the folder containing manifest.json.",
@@ -404,7 +412,7 @@
     "demo": {
       "title": "try without registration",
       "description": "15 minutes every day",
-      "button": "try on android",
+      "button": "try",
       "upgrade": "a separate hour after registration",
       "features": ["autopilot only", "this device only", "all traffic only"]
     },
