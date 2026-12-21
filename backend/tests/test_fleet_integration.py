@@ -536,3 +536,42 @@ async def test_capacity_can_change_without_changing_group_or_old_patch_behavior(
     await service.update_node(ids[0], NodeUpdate(name=node["name"], group="FREE", capacity=20))
     async with postgres.session() as session:
         assert (await session.get(FleetNodeRecord, ids[0])).capacity == 20
+
+
+async def test_admin_any_method_is_isolated_from_admission(fleet_state):
+    postgres, service, ids = fleet_state
+    await configured(postgres, ids)
+    at = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    async with postgres.session() as session, session.begin():
+        session.add(
+            FleetMethodRecord(
+                node_id=ids[0], method="managed", configuration={}, state="READY", configured_at=at
+            )
+        )
+        for method, status in [("managed", "HEALTHY"), ("wireguard", "FAILED")]:
+            job = FleetOperationRecord(
+                node_id=ids[0], method=method, kind="CHECK", request_key=str(uuid4())
+            )
+            session.add(job)
+            await session.flush()
+            item = healthy(at, connection_ms=10, download_mbps=50, upload_mbps=50).model_copy(
+                update={"status": status}
+            )
+            session.add(
+                FleetObservationRecord(
+                    operation_id=job.id,
+                    node_id=ids[0],
+                    method=method,
+                    observed_at=at,
+                    data=item.model_dump(mode="json"),
+                    quality=100 if status == "HEALTHY" else 0,
+                )
+            )
+    direct = (await service.monitoring(ids[0]))["nodes"][0]
+    assert not direct["available"]
+    report = (await service.monitoring(ids[0], report=True))["nodes"][0]
+    assert report["available"] and report["quality"] == 100
+    assert report["method"] == "managed"
+    hour = report["history"][-1]
+    assert hour["status"] == "HEALTHY" and hour["checks"] == 1
+    assert len(hour["measurements"][0]["attempts"]) == 2
