@@ -261,19 +261,21 @@ private fun LiveSubscription(model: ScreenModel, register: () -> Unit, back: () 
         LiveLoad(model, Area.BILLING) {
             val giftEntry: @Composable () -> Unit = {
                 if (message.isNotBlank()) Text(message)
-                if (currentPlan != "PLATINUM" && currentPlan != "DEMO" && billing?.lifetime != true) BrandCard(Modifier.testTag("billing-gift")) {
-                    TextButton(onClick = { expanded = !expanded }) { Text(tr(R.string.gift_label) + if (expanded) "  −" else "  +") }
-                    if (expanded) {
+                if (currentPlan != "PLATINUM" && currentPlan != "DEMO" && billing?.lifetime != true) {
+                    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag("billing-gift")) {
+                        Text(tr(R.string.gift_label) + if (expanded) "  −" else "  +", color = Brand.Mercury, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (expanded) BrandCard {
                         if (BuildConfig.TELEVISION) TextButton(onClick = { openPortal(purchase = false) }, enabled = !state.busy && !model.fixture) { Text("QR") }
                         if (billing?.autoRenew == true) Text(tr(R.string.gift_renew))
                         else {
                             OutlinedTextField(code, { code = it.take(32); months = 0; message = "" },
                                 Modifier.fillMaxWidth().testTag("gift-code"), singleLine = true,
-                                enabled = !state.busy, label = { Text(tr(R.string.gift_label) + if (expanded) "  −" else "  +") })
+                                enabled = !state.busy, label = { Text(tr(R.string.gift_label)) })
                             val forever = tr(R.string.gift_forever)
                             val invalid = tr(R.string.gift_invalid)
                             val success = tr(R.string.gift_done)
-                            if (months > 0) Text("Premium · " + (if (months == 1200) forever else tr(R.string.gift_months, months)) + " · 0 ₽")
+                            if (months > 0) Text("premium · " + (if (months == 1200) forever else tr(R.string.gift_months, months)) + " · 0 ₽")
                             BrandActionButton(tr(if (months > 0) R.string.gift_activate else R.string.gift_apply), {
                                 val redeem = months > 0
                                 model.billingCode(code, language.code, redeem) { result ->
@@ -296,16 +298,15 @@ private fun LiveSubscription(model: ScreenModel, register: () -> Unit, back: () 
                     }
                 }
             }
-            if (cards.isEmpty()) giftEntry()
             if (cards.isNotEmpty()) PackagePicker(
                 cards, currency, language.code, locale,
                 tr(if (hasPaidAccess) R.string.ui_renew else R.string.plan_buy),
                 !state.busy && !model.fixture && (!state.data.paymentPending || billing?.pendingId != null),
-                giftEntry,
             ) { openPortal(card = it) }
             if (cards.isEmpty() && hasPaidAccess && billing?.lifetime != true && billing?.paidUntil != null)
                 BrandActionButton(tr(if (activePremium(currentPlan, billing.paidUntil, now)) R.string.ui_renew else R.string.plan_buy), { openPortal() },
                     Modifier.testTag("plan-buy"), enabled = !state.busy && !model.fixture)
+            if (hasPaidAccess) giftEntry()
             val offer = billing?.offers?.firstOrNull()
             val showOffer = currentPlan != "PREMIUM" || billing?.newContractRequired == true
             val prices = contract?.let { mapOf(it) } ?: offer?.prices ?: referenceOffers().first().prices
@@ -333,6 +334,7 @@ private fun LiveSubscription(model: ScreenModel, register: () -> Unit, back: () 
                     BrandActionButton(tr(if (activePremium(currentPlan, billing?.paidUntil, now)) R.string.ui_renew else R.string.plan_buy), { openPortal() },
                         Modifier.testTag("plan-buy"), enabled = !state.busy && !model.fixture)
                 }
+            if (!hasPaidAccess) giftEntry()
             if (!hasPaidAccess) Text(tr(R.string.ui_your_plan) + " · " + planLabel(currentPlan),
                 Modifier.testTag("billing-current-plan"), style = MaterialTheme.typography.labelLarge)
             if (currentPlan != "PREMIUM") {

@@ -229,14 +229,11 @@ struct DevicesView: View {
     }
 }
 
-private struct PackagePicker: View {
+struct PackagePicker: View {
     let cards: [NativeCard]
     let context: CheckoutContext
     let renew: Bool
     let paymentDisabled: Bool
-    #if os(iOS)
-    let gift: GiftEntry
-    #endif
     let pay: (String) -> Void
     @State private var choice: String?
     @State private var dollars = false
@@ -267,9 +264,6 @@ private struct PackagePicker: View {
                 }.buttonStyle(.plain)
                  .accessibilityAddTraits(selected?.id == card.id ? .isSelected : [])
             }
-            #if os(iOS)
-            gift
-            #endif
             if preview {
                 Text(L("detail_11")).font(.footnote)
             } else if let selected {
@@ -322,33 +316,18 @@ struct SubscriptionView: View {
                 let cards = (local.isEmpty && context.currency == "USD"
                     ? available.filter { $0.usd_preview != nil } : local).sorted { ($0.term ?? 0) > ($1.term ?? 0) }
                 Section(L("ui_subscription")) {
-                    #if os(iOS)
-                    let gift = GiftEntry(model: model, billing: billing)
-                    if cards.isEmpty { gift }
-                    let lifetime = billing.lifetime == true
-                    if lifetime { Text(GiftEntry.labels[5]) }
-                    #else
-                    let lifetime = false
-                    #endif
                     if !cards.isEmpty {
-                        #if os(iOS)
-                        PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures, gift: gift) { id in
-                            model.openBillingPortal(card: id) { url in openURL(url) }
-                        }
-                        .disabled(model.busy)
-                        #else
                         PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures) { id in
                             model.openBillingPortal(card: id) { url in openURL(url) }
                         }
                         .disabled(model.busy)
-                        #endif
                     }
-                    if cards.isEmpty && !lifetime {
+                    if cards.isEmpty {
                         Button(L(billing.plan == "PREMIUM" && billing.new_contract_required != true ? "subscription_renew" : "subscription_buy")) { model.openBillingPortal { url in openURL(url) } }
                             .disabled(model.busy || model.fixtures || billing.pending_operation_id != nil)
                     }
                     LabeledContent(L("dash_plan"), value: billing.plan).font(.subheadline)
-                    if !lifetime, let paidUntil = billing.paid_until {
+                    if let paidUntil = billing.paid_until {
                         LabeledContent(L("apple_paid_until"), value: formatDate(paidUntil))
                         if let date = WireJSON.date(paidUntil) {
                             TimelineView(.periodic(from: .now, by: 60)) { context in

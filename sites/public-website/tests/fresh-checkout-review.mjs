@@ -187,10 +187,10 @@ export async function reviewFreshCheckout(browser, origin) {
     commerce = { campaign:randomUUID(), manual:true, routes:["SBP"], packages:[{package:0,months:12,price:238800,total:238800,code:""}] };
     const count = commands.length;
     await page.goto(origin + "/account/#action=pay&client=android");
-    await page.locator(".portal-code summary").click();
-    await page.getByPlaceholder("Промокод").fill("year");
+    await page.locator(".portal-purchase + .portal-code summary").click();
+    await page.getByPlaceholder("промокод").fill("year");
     assert.equal(commands.length,count);
-    await page.getByRole("button",{name:"Применить"}).click();
+    await page.getByRole("button",{name:"применить"}).click();
     await page.locator(".portal-packages del").waitFor();
     await page.locator(".portal-purchase button.button").click();
     await page.waitForURL("https://checkout.provider.example/**");
@@ -200,16 +200,16 @@ export async function reviewFreshCheckout(browser, origin) {
     const beforeGift = commands.length;
     await page.goto(origin+"/account/");
     await page.locator(".portal-code summary").click();
-    await page.getByPlaceholder("Промокод").fill("gift");
-    await page.getByRole("button",{name:"Применить"}).click();
-    await page.getByText(/Premium · Пожизненно/).waitFor();
+    await page.getByPlaceholder("промокод").fill("gift");
+    await page.getByRole("button",{name:"применить"}).click();
+    await page.getByText(/premium · пожизненно/).waitFor();
     assert.equal(redeemed,false);
-    await page.getByRole("button",{name:"Активировать сертификат"}).click();
-    await page.getByText("Сертификат активирован").waitFor();
+    await page.getByRole("button",{name:"активировать сертификат"}).click();
+    await page.getByText("сертификат активирован").waitFor();
     assert.equal(redeemed,true);
     assert.equal(commands.length,beforeGift);
     assert.equal(await page.locator(".portal-code").count(),0);
-    assert.equal(await page.getByText("Пожизненно ∞").count(),1);
+    assert.equal(await page.getByText("пожизненно ∞").count(),1);
     console.log("Fresh checkout: website, Android entry, reminders, lost responses and status-only returns passed.");
   } finally { await context.close(); }
 }

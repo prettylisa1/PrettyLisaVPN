@@ -35,7 +35,7 @@ public final class PhoneAccountPool: HTTPTransport, @unchecked Sendable {
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
         guard let url = request.url, url.host == "api.test.prettylisavpn.com",
               ["/auth/request-otp", "/auth/verify-otp", "/auth/refresh", "/auth/logout",
-               "/me", "/vpn/countries", "/messages", "/devices/preferences/sync"].contains(url.path)
+               "/me", "/vpn/countries", "/billing/overview", "/devices", "/vpn/traffic/services", "/messages", "/devices/preferences/sync"].contains(url.path)
         else { return try await direct.send(request) }
         var bounded = request
         if ["/messages", "/devices/preferences/sync", "/auth/logout"].contains(url.path) {

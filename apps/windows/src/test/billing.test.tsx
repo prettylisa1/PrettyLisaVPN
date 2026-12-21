@@ -597,17 +597,17 @@ it("requires a fresh preview after editing a gift and a separate confirmation", 
     paid_until: "2126-01-01T00:00:00Z",
   });
   render(<CodeEntry language="ru" run={run} />);
-  fireEvent.click(screen.getByText("Промокод или сертификат"));
+  fireEvent.click(screen.getByText("промокод или сертификат"));
   const input = screen.getByRole("textbox");
   fireEvent.change(input, { target: { value: "abc" } });
-  fireEvent.click(screen.getByText("Применить"));
-  expect(await screen.findByText(/Пожизненно/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("применить"));
+  expect(await screen.findByText(/пожизненно/)).toBeInTheDocument();
   expect(run).toHaveBeenCalledWith("ABC", false);
   fireEvent.change(input, { target: { value: "def" } });
-  expect(screen.queryByText("Активировать сертификат")).toBeNull();
-  fireEvent.click(screen.getByText("Применить"));
-  fireEvent.click(await screen.findByText("Активировать сертификат"));
-  expect(await screen.findByText(/Сертификат активирован/)).toBeInTheDocument();
+  expect(screen.queryByText("активировать сертификат")).toBeNull();
+  fireEvent.click(screen.getByText("применить"));
+  fireEvent.click(await screen.findByText("активировать сертификат"));
+  expect(await screen.findByText(/сертификат активирован/)).toBeInTheDocument();
   expect(run.mock.calls).toEqual([
     ["ABC", false],
     ["DEF", false],

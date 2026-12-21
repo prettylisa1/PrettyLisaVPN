@@ -144,7 +144,7 @@ internal fun SubscriptionManageButton(label: String, onClick: () -> Unit, tag: S
 @Composable
 internal fun PackagePicker(
     cards: List<NativeCard>, currency: String, language: String, locale: Locale,
-    action: String, enabled: Boolean, giftEntry: @Composable () -> Unit = {}, onPay: (String) -> Unit,
+    action: String, enabled: Boolean, onPay: (String) -> Unit,
 ) {
     val tr = strings()
     var selected by remember(cards) { mutableStateOf(cards.firstOrNull { it.recommended } ?: cards.first()) }
@@ -209,7 +209,6 @@ internal fun PackagePicker(
                 }
             }
         }
-        giftEntry()
         if (preview) Text(tr(R.string.detail_11), color = Color.White)
         else BrandActionButton(action + " · " + money(selected.amount), { onPay(selected.id) },
             Modifier.testTag("billing-package-pay"), enabled = enabled)

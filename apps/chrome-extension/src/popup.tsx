@@ -891,7 +891,6 @@ function App() {
                 <section className="card">
                   {!!cards.length && (
                     <PackagePicker
-                      codeEntry={codeEntry}
                       cards={cards}
                       language={language}
                       previewOnly={
@@ -911,7 +910,6 @@ function App() {
                       }
                     />
                   )}
-                  {!cards.length && codeEntry}
                   {!cards.length &&
                     !billing?.lifetime &&
                     (!billing?.current_price ||
@@ -933,7 +931,7 @@ function App() {
                       </div>
                     ))}
 
-                  {!cards.length && (
+                  {!cards.length && !billing?.lifetime && (
                     <button
                       className="primary"
                       disabled={busy}
@@ -951,6 +949,7 @@ function App() {
                       )}
                     </button>
                   )}
+                  {codeEntry}
                   {billing && (
                     <>
                       <label>{t("plan")}</label>

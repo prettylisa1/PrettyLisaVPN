@@ -1502,13 +1502,11 @@ a:hover {
   color: #5b5b5b;
 }
 .portal-code {
-  margin-block: 16px;
-  padding: 14px 16px;
-  background: #f0ebf7;
-  border-radius: 16px;
-  color: #2c016d;
+  margin-block: 8px 16px;
+  color: #5b5b5b;
+  font-size: 14px;
 }
-.portal-code summary { cursor: pointer; font-weight: 600; }
+.portal-code summary { cursor: pointer; font-weight: 400; padding: 8px 0; }
 .portal-code input { display: block; width: 100%; max-width: 32ch; margin-top: 12px; }
 .portal-code p:empty { display: none; }
 .portal-badge {

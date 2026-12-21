@@ -153,6 +153,8 @@ final class AppleUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["nav-settings"].waitForExistence(timeout: 15))
             XCTAssertFalse(app.staticTexts["simulation-banner"].exists)
+            XCTAssertFalse(app.buttons["routing-policy"].exists)
+            XCTAssertTrue(app.staticTexts["что защищаем"].exists)
             capture(app, "reference-home-\(theme)")
             app.buttons["connect"].tap()
             XCTAssertTrue(app.staticTexts["FIXTURE_NO_VPN"].waitForExistence(timeout: 5))
@@ -173,6 +175,7 @@ final class AppleUITests: XCTestCase {
             app.buttons["settings-devices"].tap()
             XCTAssertTrue(app.staticTexts["iPhone Preview"].waitForExistence(timeout: 5))
             capture(app, "reference-devices-\(theme)")
+            XCTAssertTrue(app.buttons["device-qr"].exists)
             let revokeButtons = app.buttons.matching(identifier: "device-revoke")
             XCTAssertEqual(revokeButtons.count, 2)
             for button in revokeButtons.allElementsBoundByIndex { XCTAssertFalse(button.isEnabled) }
@@ -189,12 +192,14 @@ final class AppleUITests: XCTestCase {
             app.buttons["nav-about"].tap()
             XCTAssertTrue(app.buttons["about-support"].waitForExistence(timeout: 5))
             capture(app, "reference-about-\(theme)")
-            let premiumFAQ = app.buttons["faq-premium"]
-            for _ in 0..<3 where !premiumFAQ.isHittable { app.swipeUp() }
-            XCTAssertTrue(premiumFAQ.label.contains("PREMIUM"))
+            let faq = app.buttons["faq-select"]
+            XCTAssertTrue(faq.waitForExistence(timeout: 5))
+            faq.tap()
+            let premiumFAQ = app.buttons.matching(NSPredicate(format: "label CONTAINS 'PREMIUM'")).firstMatch
+            XCTAssertTrue(premiumFAQ.waitForExistence(timeout: 5))
             premiumFAQ.tap()
+            XCTAssertTrue(faq.label.contains("PREMIUM"))
             capture(app, "reference-faq-premium-\(theme)")
-            premiumFAQ.tap()
             for _ in 0..<3 where !app.buttons["about-support"].isHittable { app.swipeUp() }
             app.buttons["about-support"].tap()
             XCTAssertTrue(app.textFields["тема"].waitForExistence(timeout: 5))

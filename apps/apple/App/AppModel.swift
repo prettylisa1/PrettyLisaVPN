@@ -309,10 +309,14 @@ import PrettyLisaCore
             switch page {
             case .devices:
                 try await activateDevice()
-                devices = try WireJSON.decode([Device].self, from: await session.request("devices"))
+                let loaded = try WireJSON.decode([Device].self, from: await session.request("devices"))
+                guard epoch == messageEpoch, !Task.isCancelled else { return }
+                devices = loaded
             case .subscription:
                 let value = try WireJSON.decode(BillingOverview.self, from: await session.request("billing/overview"))
-                try value.validate(); billing = value
+                try value.validate()
+                guard epoch == messageEpoch, !Task.isCancelled else { return }
+                billing = value
             case .home: try await refresh(); await reconcileIfAllowed()
             default: break
             }
@@ -513,7 +517,12 @@ import PrettyLisaCore
             if device.is_current && !self.deviceLimited { await self.disconnect(); guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") } }
             _ = try await self.session.request("devices/" + device.id.uuidString.lowercased(), method: "DELETE")
             if device.is_current { try await self.session.forget(); self.resetAccount() }
-            else { await self.loadPage() }
+            else {
+                #if os(iOS)
+                self.devices.removeAll { $0.id == device.id }
+                #endif
+                await self.loadPage()
+            }
         }
     }
     private func sendMessageTarget(_ message: AccountMessage, kind: String) async throws {

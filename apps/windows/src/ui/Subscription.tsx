@@ -335,7 +335,6 @@ function SubscriptionContent() {
         {loading ? <p role="status">{t("загружаем подписку…")}</p> : null}
         {!loading && !!cards.length && (
           <PackagePicker
-            codeEntry={codeEntry}
             cards={cards}
             language={getLanguage()}
             previewOnly={cards[0].currency !== currency}
@@ -345,9 +344,10 @@ function SubscriptionContent() {
             onPay={(id) => void openPortal(false, id)}
           />
         )}
-        {!cards.length && codeEntry}
+        {!!cards.length && !loading && codeEntry}
         {!paid && !loading && !cards.length && (
           <PlanComparison
+            afterPurchase={codeEntry}
             plan={data?.plan ?? active.plan}
             offer={offer ?? referenceOffer}
             currency={currency}
@@ -390,6 +390,7 @@ function SubscriptionContent() {
                 )}
               </button>
             )}
+            {!cards.length && codeEntry}
             <header className="subscription-plan-heading">
               <span>{t("ваш тариф")}</span>
               <h2 className="plan-name">{planLabel(data.plan)}</h2>

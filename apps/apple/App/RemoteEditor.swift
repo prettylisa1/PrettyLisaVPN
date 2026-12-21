@@ -42,19 +42,29 @@ private struct Camera: UIViewControllerRepresentable {
 
 struct TVScanner: View {
     @ObservedObject var model: AppModel
+    private func scan() {
+        Task {
+            guard DataScannerViewController.isSupported, await AVCaptureDevice.requestAccess(for: .video),
+                  DataScannerViewController.isAvailable else { message = L("tv_problem"); return }
+            message = ""
+            scanning = true
+        }
+    }
     @State private var scanning = false
     @State private var challenge: String?
     @State private var message = ""
 
     var body: some View {
-        Button(L("tv_scan")) {
-            Task {
-                guard DataScannerViewController.isSupported, await AVCaptureDevice.requestAccess(for: .video),
-                      DataScannerViewController.isAvailable else { message = L("tv_problem"); return }
-                message = ""
-                scanning = true
-            }
-        }
+        HStack(spacing: 8) {
+            Text(L("ui_devices")).font(PhoneStyle.font(29, .bold, relativeTo: .largeTitle))
+            Spacer()
+            Button(action: scan) {
+                Image(systemName: "qrcode.viewfinder").font(.system(size: 28, weight: .medium))
+                    .frame(width: 48, height: 48).foregroundStyle(PhoneStyle.ink)
+                    .background(PhoneStyle.mint, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(model.fixtures || model.busy)
+                .accessibilityLabel(L("tv_scan")).accessibilityIdentifier("device-qr")
+        }.foregroundStyle(PhoneStyle.card)
         .sheet(isPresented: $scanning) {
             Camera { raw in
                 scanning = false

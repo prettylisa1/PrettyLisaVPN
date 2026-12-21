@@ -54,7 +54,7 @@ export async function mountPortal(root) {
   const offerLanguage = document.documentElement.lang;
   const offerContext = () => ({source:offerSource,language:offerLanguage});
   const repeatLabel = ({ ru:"Автопродление", en:"Auto-renewal", es:"Renovación automática", fr:"Renouvellement automatique", de:"Automatische Verlängerung", zh:"自动续订" })[offerLanguage] || "Auto-renewal";
-  const [promoLabel, applyLabel, invalidLabel] = ({
+  const [, , invalidLabel] = ({
     ru: ["Промокод", "Применить", "Промокод недоступен"],
     en: ["Promo code", "Apply", "Code unavailable"],
     de: ["Aktionscode", "Anwenden", "Code nicht verfügbar"],
@@ -608,54 +608,54 @@ export async function mountPortal(root) {
   }
   const codeLabels = ({
   "ru": [
-    "Промокод или сертификат",
-    "Применить",
-    "Активировать сертификат",
-    "Сертификат активирован",
-    "Код недоступен",
-    "Пожизненно ∞",
-    "Сначала отключите автопродление",
-    "Сначала завершите оплату"
+    "промокод или сертификат",
+    "применить",
+    "активировать сертификат",
+    "сертификат активирован",
+    "код недоступен",
+    "пожизненно ∞",
+    "сначала отключите автопродление",
+    "сначала завершите оплату"
   ],
   "en": [
-    "Promo or gift code",
-    "Apply",
-    "Activate gift",
-    "Gift activated",
-    "Code unavailable",
-    "Lifetime ∞",
-    "Turn off auto-renewal first",
-    "Complete the pending payment first"
+    "promo or gift code",
+    "apply",
+    "activate gift",
+    "gift activated",
+    "code unavailable",
+    "lifetime ∞",
+    "turn off auto-renewal first",
+    "complete the pending payment first"
   ],
   "de": [
-    "Aktions- oder Geschenkcode",
-    "Anwenden",
-    "Gutschein aktivieren",
-    "Gutschein aktiviert",
-    "Code nicht verfügbar",
-    "Lebenslang ∞",
-    "Zuerst automatische Verlängerung deaktivieren",
-    "Zuerst Zahlung abschließen"
+    "aktions- oder geschenkcode",
+    "anwenden",
+    "gutschein aktivieren",
+    "gutschein aktiviert",
+    "code nicht verfügbar",
+    "lebenslang ∞",
+    "zuerst automatische verlängerung deaktivieren",
+    "zuerst zahlung abschließen"
   ],
   "fr": [
-    "Code promo ou cadeau",
-    "Appliquer",
-    "Activer le cadeau",
-    "Cadeau activé",
-    "Code indisponible",
-    "À vie ∞",
-    "Désactivez le renouvellement automatique",
-    "Terminez le paiement en cours"
+    "code promo ou cadeau",
+    "appliquer",
+    "activer le cadeau",
+    "cadeau activé",
+    "code indisponible",
+    "à vie ∞",
+    "désactivez le renouvellement automatique",
+    "terminez le paiement en cours"
   ],
   "es": [
-    "Código promocional o regalo",
-    "Aplicar",
-    "Activar regalo",
-    "Regalo activado",
-    "Código no disponible",
-    "De por vida ∞",
-    "Desactiva la renovación automática",
-    "Completa el pago pendiente"
+    "código promocional o regalo",
+    "aplicar",
+    "activar regalo",
+    "regalo activado",
+    "código no disponible",
+    "de por vida ∞",
+    "desactiva la renovación automática",
+    "completa el pago pendiente"
   ],
   "zh": [
     "优惠码或礼品码",
@@ -667,7 +667,7 @@ export async function mountPortal(root) {
     "请先关闭自动续订",
     "请先完成付款"
   ]
-})[offerLanguage] ?? ["Promo or gift code","Apply","Activate gift","Gift activated","Code unavailable","Lifetime ∞","Turn off auto-renewal first","Complete the pending payment first"];
+})[offerLanguage] ?? ["promo or gift code","apply","activate gift","gift activated","code unavailable","lifetime ∞","turn off auto-renewal first","complete the pending payment first"];
   function codeEntry() {
     const box = el("details", null, "portal-code");
     box.append(el("summary", codeLabels[0]));
@@ -677,7 +677,7 @@ export async function mountPortal(root) {
     }
     const input=el("input");
     input.placeholder=codeLabels[0];
-    input.setAttribute("aria-label",promoLabel);
+    input.setAttribute("aria-label",codeLabels[0]);
     input.maxLength=32;
     input.autocomplete="off";
     input.spellcheck=false;
@@ -686,7 +686,7 @@ export async function mountPortal(root) {
     const status=el("p");
     status.role="status";
     let confirmed="";
-    const apply=button(applyLabel,async()=>{
+    const apply=button(codeLabels[1],async()=>{
       const code=input.value.trim().toUpperCase();
       if (!code) return;
       const redeem=confirmed===code;
@@ -705,14 +705,14 @@ export async function mountPortal(root) {
           return;
         }
         confirmed=code;
-        status.textContent="Premium · "+(reply.months===1200?codeLabels[5]:new Intl.NumberFormat(offerLanguage,{style:"unit",unit:"month",unitDisplay:"long"}).format(reply.months))+" · 0 ₽";
+        status.textContent="premium · "+(reply.months===1200?codeLabels[5]:new Intl.NumberFormat(offerLanguage,{style:"unit",unit:"month",unitDisplay:"long"}).format(reply.months))+" · 0 ₽";
         apply.textContent=codeLabels[2];
       }catch(error){
         if(error.status!==409 && error.status!==422) throw error;
         status.textContent=error.code==="GIFT_PAYMENT_PENDING" ? codeLabels[7] : codeLabels[4];
       }finally{input.disabled=false;}
     });
-    input.addEventListener("input",()=>{confirmed="";apply.textContent=applyLabel;status.textContent="";});
+    input.addEventListener("input",()=>{confirmed="";apply.textContent=codeLabels[1];status.textContent="";});
     box.append(input,status,apply);
     box.open=!!campaign?.applied;
     return box;
@@ -772,9 +772,7 @@ export async function mountPortal(root) {
     root.append(card);
     if (!overview.lifetime && overview.plan!=="PLATINUM") {
       const purchase = root.querySelector(".portal-purchase");
-      const pay = purchase?.querySelector("button.button");
-      if (pay) pay.before(codeEntry());
-      else if (purchase) purchase.append(codeEntry());
+      if (purchase) purchase.after(codeEntry());
       else card.append(codeEntry());
     }
     const live = overview.provider_mode === "LIVE" && overview.payment_operations_available;
