@@ -19,7 +19,62 @@ private actor AccountStub: HTTPTransport {
     }
 }
 
+private actor PhoneServer: HTTPTransport {
+    var paths: [String] = []
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        let path = request.url!.path
+        paths.append(path)
+        switch path {
+        case "/vpn/countries":
+            return (Data(#"{"autopilot":{"available":true,"quality":99},"countries":[{"country_code":"DE","quality":92,"available":true}]}"#.utf8), 200)
+        case "/auth/logout": return (Data(), 204)
+        default: throw ClientError("TIMEOUT")
+        }
+    }
+}
+
 final class PhoneAccountTests: XCTestCase {
+    @MainActor func testIdlePhoneDoesNotRequireCurrentVPNForLoginLocationsOrLogout() async throws {
+        let server = PhoneServer()
+        let api = try API(base: URL(string: "https://api.test.prettylisavpn.com")!,
+                          transport: PhoneAccountTransport(upstream: server))
+        let vault = MemoryCredentials()
+        let session = Session(api: api, store: vault)
+        let driver = TestDriver()
+        let vpn = VPNCoordinator(session: session, driver: driver, keyPair: { ("", "") })
+        await vpn.prepareAccountChange()
+        XCTAssertEqual(vpn.state, .disconnected)
+        try vault.write(Credentials(tokens: tokens()))
+        await vpn.reconcile(skipIdlePhone: true)
+        let locations = try WireJSON.decode(Countries.self, from: await session.request("vpn/countries"))
+        XCTAssertEqual(locations.countries.first?.country_code, "DE")
+        await vpn.prepareAccountChange()
+        XCTAssertEqual(vpn.state, .disconnected)
+        try await session.logout(verifyLostResponse: true)
+        XCTAssertNil(try vault.read())
+        let paths = await server.paths
+        XCTAssertEqual(paths, ["/vpn/countries", "/auth/logout"])
+    }
+
+    @MainActor func testExistingTunnelRequiresCleanupAndStaleErrorCanBeReset() async throws {
+        let server = PhoneServer()
+        let vault = MemoryCredentials(Credentials(tokens: tokens()))
+        let session = Session(api: try API(base: URL(string: "https://api.example.com")!, transport: server), store: vault)
+        let driver = TestDriver()
+        driver.status = .up
+        driver.leaseID = UUID()
+        let vpn = VPNCoordinator(session: session, driver: driver, keyPair: { ("", "") })
+        await vpn.prepareAccountChange()
+        XCTAssertTrue(vpn.localTunnelDown)
+        XCTAssertEqual(vpn.state, .failed("TIMEOUT"))
+        let paths = await server.paths
+        XCTAssertEqual(paths, ["/vpn/sessions/current"])
+        XCTAssertNotNil(try vault.read())
+        try await session.forget()
+        vpn.resetPhoneAccount()
+        XCTAssertEqual(vpn.state, .disconnected)
+    }
+
     func testResendRoundsUpAndExpiresInBackground() {
         let start = ContinuousClock().now
         let resend = PhoneResend(sentAt: start)
