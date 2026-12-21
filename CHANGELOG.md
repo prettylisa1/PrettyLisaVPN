@@ -6,6 +6,13 @@
 
 ## Unreleased
 
+### Сайт 1.2.2 → 1.3.0 · тестовый контур
+
+Перенесены страницы установки Windows, Chrome и Android TV, кнопки Free и DEMO,
+локализации и правила индексации. Резервирование API и выбор пакета при
+незавершённой оплате сохранены. [Проверка соответствия](docs/testing-parity.md).
+
+
 ### VPN connection recovery
 
 - Backend 1.9.4 to 1.9.5: exclude nodes from new VPN admissions after three target-side control failures, until a later verified data-path check confirms recovery. Existing tunnels, API contract and database schema are unchanged.

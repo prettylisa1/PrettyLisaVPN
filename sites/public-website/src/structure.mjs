@@ -10,9 +10,9 @@ export const languageFlags = {
 export const legalKeys = ["terms", "privacy", "refunds", "payments"];
 export const platforms = [
   { id: "android", file: "android.apk", stores: ["google", "rustore"] },
-  { id: "windows", stores: ["microsoft"] },
-  { id: "chrome", stores: ["chrome"] },
-  { id: "android-tv", stores: ["google"] },
+  { id: "windows", file: "windows.exe", stores: ["microsoft"] },
+  { id: "chrome", storeUrl: "https://chromewebstore.google.com/detail/prettylisavpn/amejodlldbgjokgmhabbecdmmmhnjchm", stores: ["chrome"] },
+  { id: "android-tv", file: "android-tv-universal.apk", stores: [] },
   { id: "ios", stores: ["apple"] },
   { id: "macos", stores: ["apple"] },
   { id: "linux", stores: ["flathub"] },
