@@ -7,10 +7,25 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from prettylisavpn.devices.preferences import Change, Conflict, Report, Rules, reconcile
+from prettylisavpn.devices.domain import DevicePlatform
+from prettylisavpn.devices.preferences import (
+    Change,
+    Conflict,
+    Report,
+    Rules,
+    can_manage_remote,
+    reconcile,
+)
 from prettylisavpn.devices.remote import router
 
 rules = Rules(mode="all", include=[], exclude=[], automatic=False, methods=[])
+
+
+@pytest.mark.parametrize("source", list(DevicePlatform))
+@pytest.mark.parametrize("target", list(DevicePlatform))
+def test_remote_only_to_television(source, target):
+    expected = source.value != "ANDROID_TV" and target.value == "ANDROID_TV"
+    assert can_manage_remote(source, target) == expected
 
 
 def test_reports_do_not_overwrite_pending_changes_or_accept_stale_edits():

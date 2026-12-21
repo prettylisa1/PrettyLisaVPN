@@ -567,7 +567,7 @@ struct IOSDevicesView: View {
             if visible.isEmpty { Text(L("ui_no_devices_to_display")).foregroundStyle(PhoneStyle.card) }
             ForEach(visible) { device in
                 PhoneCard {
-                    let canEdit = device.status == "ACTIVE" && !model.deviceLimited && !model.fixtures
+                    let canEdit = device.manageableTV && !model.deviceLimited && !model.fixtures
                     let details = VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(device.device_name).font(PhoneStyle.font(18, .bold))

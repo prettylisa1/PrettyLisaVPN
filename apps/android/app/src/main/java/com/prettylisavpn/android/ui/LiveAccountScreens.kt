@@ -171,13 +171,14 @@ private fun LiveDevices(model: ScreenModel, back: () -> Unit) {
             val devices = state.data.devices.filter { it.active || it.pending }.sortedByDescending { it.current }
             if (devices.isEmpty()) BrandCard { Text(tr(R.string.ui_no_devices_to_display)) }
             devices.forEach { device ->
-                val open = if (device.active && canManage) Modifier.clickable(onClickLabel = tr(R.string.remote_manage)) {
+                val canEdit = canManage && device.manageableTV
+                val open = if (canEdit) Modifier.clickable(onClickLabel = tr(R.string.remote_manage)) {
                     editing = device
                 } else Modifier
                 BrandCard(Modifier.testTag("device-${device.id}").then(open)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(device.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    if (device.active && canManage) Text(tr(R.string.remote_manage) + " ›", color = Brand.PurpleHeart)
+                    if (canEdit) Text(tr(R.string.remote_manage) + " ›", color = Brand.PurpleHeart)
                 }
                 if (device.current) Surface(color = Brand.Heliotrope, contentColor = Brand.Christalle, shape = MaterialTheme.shapes.small) {
                     Text(tr(R.string.ui_current_device), Modifier.padding(horizontal = 12.dp, vertical = 6.dp).testTag("current-device-badge"), style = MaterialTheme.typography.titleMedium)

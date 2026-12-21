@@ -47,6 +47,7 @@ public enum PhonePlan {
 }
 
 extension Device {
+    public var manageableTV: Bool { status == "ACTIVE" && !is_current && platform == "ANDROID_TV" }
     public var visibleOnPhone: Bool { status == "ACTIVE" || status == "PENDING" }
 }
 

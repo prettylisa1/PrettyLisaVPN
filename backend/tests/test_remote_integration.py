@@ -1,15 +1,18 @@
 # ruff: noqa: F811
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
+from sqlalchemy import select
 from test_auth_sessions_integration import create_device, create_user, delete_user
 from test_client_vpn_integration import pytestmark, vpn_state  # noqa:F401
 from test_fleet import settings
 from test_fleet_integration import fleet_state  # noqa:F401
 
+from prettylisavpn.auth.session_service import AccessIdentity
+from prettylisavpn.auth_sessions.model import AuthSessionRecord
 from prettylisavpn.devices.remote import router
 
 
@@ -57,6 +60,31 @@ async def test_real_pairing_replay_and_pending_policy(vpn_state):
             assert (await client.post(path, json=change, headers=headers)).status_code == 409
             assert (
                 await client.get(f"/devices/{uuid4()}/preferences", headers=headers)
+            ).status_code == 404
+            tv_path = f"/devices/{login.json()['device']['id']}/preferences"
+            assert (await client.get(tv_path, headers=headers)).json() == {"revision": 0}
+            tv_id = UUID(login.json()["device"]["id"])
+            async with pg.session() as session:
+                tv_session = await session.scalar(
+                    select(AuthSessionRecord.id).where(AuthSessionRecord.device_id == tv_id)
+                )
+            tv = AccessIdentity(owner.user_id, tv_id, tv_session)
+            vpn.auth.authenticate.return_value = tv
+            assert (await client.post(sync, json=report, headers=headers)).json()["revision"] == 1
+            assert (await client.get(path, headers=headers)).status_code == 404
+            assert (await client.post(path, json=change, headers=headers)).status_code == 404
+            vpn.auth.authenticate.return_value = owner
+            assert (await client.post(tv_path, json=change, headers=headers)).json()["pending"]
+            vpn.auth.authenticate.return_value = tv
+            assert (await client.post(sync, json=report, headers=headers)).json()[
+                "rules"
+            ] == change["rules"]
+            vpn.auth.authenticate.return_value = owner
+            desktop = await create_device(pg, owner.user_id)
+            desktop_path = f"/devices/{desktop.id}/preferences"
+            assert (await client.get(desktop_path, headers=headers)).status_code == 404
+            assert (
+                await client.post(desktop_path, json=change, headers=headers)
             ).status_code == 404
             other = await create_user(pg, f"foreign-{uuid4()}@example.com")
             try:
