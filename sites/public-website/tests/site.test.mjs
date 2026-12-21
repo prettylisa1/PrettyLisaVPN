@@ -29,6 +29,8 @@ test("search includes only public localized pages with self-canonical URLs", () 
     [
       "/",
       "/download/android/",
+      "/download/android-tv/",
+      "/download/windows/",
       "/legal/terms/",
       "/legal/privacy/",
       "/legal/refunds/",
@@ -53,14 +55,14 @@ test("search includes only public localized pages with self-canonical URLs", () 
   const locations = [...sitemap().matchAll(/<loc>(.*?)<\/loc>/g)].map(
     (match) => match[1],
   );
-  assert.equal(new Set(locations).size, 36);
+  assert.equal(new Set(locations).size, 48);
   assert.deepEqual(
     locations.sort(),
     expected.map((route) => `https://prettylisavpn.com${route}`).sort(),
   );
   assert.doesNotMatch(
     sitemap(),
-    /account|404|windows|chrome|build-identity|lastmod|yandex_/,
+    /account|404|chrome|build-identity|lastmod|yandex_/,
   );
   assert.doesNotMatch(publicRobots, /^Disallow: \/$/m);
   assert.match(
@@ -180,7 +182,7 @@ test("homepage punctuation and platform brand casing match the requested copy", 
     android: "Android",
     windows: "Windows",
     chrome: "Chrome",
-    "android-tv": "TV",
+    "android-tv": "Android TV",
     ios: "iOS",
     macos: "macOS",
     linux: "Linux",
@@ -231,7 +233,7 @@ test("billing preserves the published moderation layout and uses API-owned prici
     assert.match(all.get(routeFor(language, "/account/")), /data-portal/);
   }
 });
-test("DEMO is below Premium and Free with localized device limits and Android entry", () => {
+test("Free links to the localized account and DEMO jumps to the platform picker", () => {
   const all = pages();
   for (const language of languages) {
     const html = all.get(routeFor(language));
@@ -243,8 +245,20 @@ test("DEMO is below Premium and Free with localized device limits and Android en
     assert.ok(
       section.includes(escape(locales[language].pricing.demo.description)),
     );
-    assert.ok(section.includes(routeFor(language, "/download/android/")));
-    assert.ok(!section.includes('class="button"'));
+    const pricing = locales[language].pricing;
+    assert.ok(
+      html.slice(free, demo).includes(
+        `<a class="button plan-action" href="${routeFor(language, "/account/")}">${escape(pricing.upgrade)}</a>`,
+      ),
+    );
+    assert.ok(
+      section.includes(
+        `<a class="button plan-action" href="#download">${escape(pricing.demo.button)}</a>`,
+      ),
+    );
+    assert.doesNotMatch(pricing.demo.button, /android/i);
+    assert.ok(html.includes('<section class="platforms-section" id="download">'));
+    if (language === "ru") assert.equal(pricing.demo.button, "попробовать");
   }
 });
 test("all six client languages have complete UI, download instructions and four documents", async () => {
@@ -310,6 +324,10 @@ test("home has five sections including database-backed prices, no launch notice 
           assert.ok(!page.includes("chrome-sources.tar.gz"));
         } else
           assert.ok(page.includes(`/downloads/${platform.id}-sources.tar.gz`));
+      } else if (platform.storeUrl) {
+        assert.ok(page.includes(`href="${platform.storeUrl}?hl=${language}"`));
+        assert.doesNotMatch(page, /href="\/downloads\/|class="button" disabled|chrome:\/\/extensions/);
+        assert.match(page, /chrome-store-card/);
       } else {
         assert.ok(page.includes(escape(locales[language].platforms.soon)));
         assert.doesNotMatch(page, /href="\/downloads\//);
@@ -318,10 +336,41 @@ test("home has five sections including database-backed prices, no launch notice 
     }
   }
 });
+test("TV offers one universal APK and never reuses ARM64 metadata", () => {
+  const tv = { version: "1.0.0", bytes: 42, sha256: "a".repeat(64) };
+  const index = { schema: 1, clients: { "android-tv": tv } };
+  assert.equal(releaseMetadata(index, "android-tv"), null);
+  const testing = { ...tv, abi: "universal" };
+  assert.equal(releaseMetadata({schema: 1, clients: {"android-tv": testing}}, "android-tv").sha256, testing.sha256);
+  tv.universal = { bytes: 123000000, sha256: "b".repeat(64), url: "https://invalid.example/" };
+  const all = pages();
+  for (const lang of languages) {
+    const html = all.get(routeFor(lang, "/download/android-tv/"));
+    assert.deepEqual(html.match(/href="[^"]+\.apk"/g), ['href="/downloads/android-tv-universal.apk"']);
+    assert.doesNotMatch(html, /windows-home|android-home|button" disabled/);
+    const meta = releaseMetadata(index, "android-tv", lang);
+    assert.equal(meta.sha256, tv.universal.sha256);
+    assert.equal(meta.version, tv.version);
+    assert.equal(meta.url, undefined);
+  }
+});
+
+test("Windows direct installer and matching sources are available in all locales", () => {
+  for (const language of languages) {
+    const html = pages().get(routeFor(language, "/download/windows/"));
+    assert.match(html, /href="\/downloads\/windows.exe" download/);
+    assert.match(html, /href="\/downloads\/windows-sources.tar.gz" download/);
+    assert.match(html, /href="\/downloads\/windows-licenses.txt"/);
+    assert.match(html, /data-release="windows"/);
+    assert.doesNotMatch(html, /class="button" disabled|class="store-option"/);
+  }
+});
 test("all links and anchors resolve; documents and language links preserve context", () => {
   const all = pages();
   const files = new Set([
     "android.apk",
+    "android-tv-universal.apk",
+    "android-tv-sources.tar.gz",
     "windows.exe",
     "chrome-extension.zip",
     "android-sources.tar.gz",

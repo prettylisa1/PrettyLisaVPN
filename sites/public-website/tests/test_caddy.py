@@ -34,6 +34,8 @@ class PublicWebsiteTests(unittest.TestCase):
         downloads.mkdir(parents=True)
         for name in (
             "android.apk",
+            "android-tv-universal.apk",
+            "android-tv-sources.tar.gz",
             "windows.exe",
             "chrome-extension.zip",
             "android-sources.tar.gz",
@@ -49,6 +51,7 @@ class PublicWebsiteTests(unittest.TestCase):
             "index.json",
         ):
             (downloads / name).write_text("verified-client-fixture")
+        (downloads / "android-tv.apk").write_text("testing-universal")
         (Path(cls.temp.name) / "private.txt").write_text("private-marker")
         config = (ROOT / "infra/deployment/Caddyfile").read_text()
         public = config.split("{$PUBLIC_WEBSITE_DOMAIN:prettylisavpn.com} {", 1)[
@@ -135,6 +138,8 @@ class PublicWebsiteTests(unittest.TestCase):
     def test_client_files_are_public_but_dashboard_is_not(self):
         for name in (
             "android.apk",
+            "android-tv-universal.apk",
+            "android-tv-sources.tar.gz",
             "android-sources.tar.gz",
             "chrome-connect-windows.exe",
             "chrome-connect-macos.pkg",
@@ -143,6 +148,9 @@ class PublicWebsiteTests(unittest.TestCase):
             "chrome-connect-linux-amd64.rpm",
             "chrome-connect-linux-arm64.rpm",
             "chrome-sources.tar.gz",
+            "windows.exe",
+            "windows-sources.tar.gz",
+            "windows-licenses.txt",
             "index.json",
         ):
             result = self.request("/downloads/" + name)
@@ -157,13 +165,17 @@ class PublicWebsiteTests(unittest.TestCase):
                 self.request("/downloads/" + name, "--post-data=private-marker").stderr,
             )
 
-    def test_windows_and_chrome_downloads_are_unavailable(self):
-        for name in (
-            "windows.exe",
-            "chrome-extension.zip",
-            "windows-sources.tar.gz",
-            "windows-licenses.txt",
-        ):
+    def test_testing_tv_alias_serves_the_testing_universal_only(self):
+        host = "--header=Host: test.prettylisavpn.com"
+        result = self.request("/downloads/android-tv-universal.apk", host)
+        self.assertEqual(result.stdout, "testing-universal")
+        self.assertIn("Content-Disposition: attachment", result.stderr)
+        self.assertIn("404 Not Found", self.request("/downloads/android-tv.apk", host).stderr)
+        for filename in ("windows.exe", "windows-licenses.txt", "windows-sources.tar.gz", "android-tv-sources.tar.gz"):
+            self.assertEqual(self.request("/downloads/" + filename, host).stdout, "verified-client-fixture")
+
+    def test_chrome_download_is_unavailable(self):
+        for name in ("chrome-extension.zip", "android-tv.apk", "android-tv-x86.apk"):
             self.assertIn("404 Not Found", self.request("/downloads/" + name).stderr)
 
     def test_production_sitemap_and_indexing_boundaries(self):
@@ -174,8 +186,8 @@ class PublicWebsiteTests(unittest.TestCase):
         self.assertNotIn("noindex", response.stderr)
         document = ET.fromstring(response.stdout)
         urls = [item.text for item in document.findall("{*}url/{*}loc")]
-        self.assertEqual(len(urls), 36)
-        self.assertEqual(len(set(urls)), 36)
+        self.assertEqual(len(urls), 48)
+        self.assertEqual(len(set(urls)), 48)
         paths = set()
         for url in urls:
             parts = urlsplit(url)

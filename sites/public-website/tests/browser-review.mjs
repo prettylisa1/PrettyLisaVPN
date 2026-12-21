@@ -155,7 +155,7 @@ try {
       assert.equal(await signIn.isVisible(), true);
       assert.equal(await signIn.getAttribute("href"), (language ? `/${language}` : "") + "/account/");
       assert.equal(await page.locator(".launch").count(), 0);
-      assert.deepEqual(await page.locator(".platform-card strong").allTextContents(), ["Android", "Windows", "Chrome", "TV", "iOS", "macOS", "Linux"]);
+      assert.deepEqual(await page.locator(".platform-card strong").allTextContents(), ["Android", "Windows", "Chrome", "Android TV", "iOS", "macOS", "Linux"]);
       if (!language) assert.equal(await page.locator(".hero h1").innerText(), "ваш интернет,\nваши правила.");
       assert.match(await page.locator(".hero h1").innerText(), /[,，]\n/);
       if (!language && [390, 1280].includes(width)) {
@@ -1007,7 +1007,7 @@ try {
     .waitFor();
   assert.equal(renewalCalls, 1);
   assert.equal(authenticated, false);
-  // Public Chrome downloads share the publisher's verified metadata, across locales.
+  // Chrome uses the owner-approved store listing, never a publisher file URL.
   await page.route("**/downloads/index.json", (route) =>
     route.fulfill({
       json: {
@@ -1031,7 +1031,21 @@ try {
       );
       assert.equal(await page.locator("[data-release]").count(), 0);
       assert.equal(await page.locator("a[download]").count(), 0);
-      assert.equal(await page.locator(".download-card button:disabled").count(), 1);
+      assert.equal(await page.locator(".download-card button:disabled").count(), 0);
+      assert.equal(
+        await page.locator(".chrome-store-card a.button").getAttribute("href"),
+        `https://chromewebstore.google.com/detail/prettylisavpn/amejodlldbgjokgmhabbecdmmmhnjchm?hl=${locale}`,
+      );
+      assert.equal(await page.locator(".chrome-store-card p").count(), 0);
+      assert.equal(await page.locator(".download-help").count(), 0);
+      const card = await page.locator(".chrome-store-card").boundingBox();
+      const heading = await page.locator(".download-heading").boundingBox();
+      const emblem = await page.locator(".store-emblem").boundingBox();
+      const titles = await page.locator(".store-titles").boundingBox();
+      const install = await page.locator(".chrome-store-card a.button").boundingBox();
+      assert.ok(Math.abs(card.x + card.width / 2 - heading.x - heading.width / 2) < 2);
+      assert.ok(titles.x >= emblem.x + emblem.width);
+      assert.ok(install.y >= Math.max(emblem.y + emblem.height, titles.y + titles.height));
       assert.equal(await page.locator(".setup li").count(), 0);
       assert.ok(
         await page.evaluate(
