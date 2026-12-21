@@ -193,6 +193,8 @@ public enum ConnectionState: Equatable, Sendable {
         guard let current else { return }
         let path = current.id.uuidString.lowercased()
         if current.status != .CLOSED {
+            // Keep a newly discovered lease until cleanup is confirmed, even if DELETE times out.
+            lease = current
             _ = try await session.request("vpn/sessions/" + path, method: "DELETE")
             let limit = Date().addingTimeInterval(35)
             // Cleanup deliberately completes after connect cancellation.
