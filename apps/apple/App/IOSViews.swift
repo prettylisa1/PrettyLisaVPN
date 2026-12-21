@@ -639,7 +639,7 @@ struct GiftEntry: View {
                         .onChange(of: code) { _, _ in preview = nil; if !code.isEmpty { message = "" } }
                     if let months = preview {
                         let term = months == 1200 ? labels[5] : DateComponentsFormatter.localizedString(from: DateComponents(month: months), unitsStyle: .full) ?? ""
-                        Text("Premium · " + term + " · 0 ₽")
+                        Text(verbatim: "Premium · " + term + " · 0 ₽")
                     }
                     Button(labels[preview == nil ? 1 : 2]) {
                         let redeem = preview != nil

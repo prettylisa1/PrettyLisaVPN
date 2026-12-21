@@ -669,10 +669,10 @@ export async function mountPortal(root) {
   ]
 })[offerLanguage] ?? ["Promo or gift code","Apply","Activate gift","Gift activated","Code unavailable","Lifetime ∞","Turn off auto-renewal first","Complete the pending payment first"];
   function codeEntry() {
-    const box = el("details", null, "portal-plan");
+    const box = el("details", null, "portal-code");
     box.append(el("summary", codeLabels[0]));
-    if (overview.auto_renew || overview.pending_operation_id) {
-      box.append(el("p",codeLabels[overview.auto_renew ? 6 : 7]));
+    if (overview.auto_renew) {
+      box.append(el("p",codeLabels[6]));
       return box;
     }
     const input=el("input");
@@ -692,7 +692,7 @@ export async function mountPortal(root) {
       const redeem=confirmed===code;
       input.disabled=true;
       try {
-        const reply=await request(redeem?"/codes/redeem":"/codes/preview",{code,language:offerLanguage});
+        const reply=await request(redeem?"/codes/redeem":"/codes/preview",{code,...offerContext()});
         if(reply.kind==="promo" && !redeem){
           const next=reply.offer;
           campaign={...next,applied:code,chosen:next.packages.find(item=>item.code===code)?.package,revision:overview.revision};
@@ -709,7 +709,7 @@ export async function mountPortal(root) {
         apply.textContent=codeLabels[2];
       }catch(error){
         if(error.status!==409 && error.status!==422) throw error;
-        status.textContent=codeLabels[4];
+        status.textContent=error.code==="GIFT_PAYMENT_PENDING" ? codeLabels[7] : codeLabels[4];
       }finally{input.disabled=false;}
     });
     input.addEventListener("input",()=>{confirmed="";apply.textContent=applyLabel;status.textContent="";});
@@ -767,10 +767,16 @@ export async function mountPortal(root) {
     )
       card.append(el("p", t.noRenewal));
     const paid = ["PREMIUM", "PLATINUM"].includes(overview.plan) && overview.paid_until;
-    if (!overview.lifetime && overview.plan!=="PLATINUM") root.append(codeEntry());
     if (showPurchase && paid) card.prepend(purchaseCard({ signedIn: true, compact: true }));
     if (showPurchase && !paid) root.append(purchaseCard({ signedIn: true }));
     root.append(card);
+    if (!overview.lifetime && overview.plan!=="PLATINUM") {
+      const purchase = root.querySelector(".portal-purchase");
+      const pay = purchase?.querySelector("button.button");
+      if (pay) pay.before(codeEntry());
+      else if (purchase) purchase.append(codeEntry());
+      else card.append(codeEntry());
+    }
     const live = overview.provider_mode === "LIVE" && overview.payment_operations_available;
     if (live && overview.actions.includes("CANCEL")) {
       const stop = button(t.cancelSubscription, cancel);

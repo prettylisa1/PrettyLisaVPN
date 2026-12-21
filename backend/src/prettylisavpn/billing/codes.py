@@ -25,6 +25,7 @@ from prettylisavpn.subscriptions.model import SubscriptionRecord
 
 
 class CodeInput(StrictModel):
+    source: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{0,64}$")
     code: str = Field(pattern=r"^[A-Z0-9_-]{3,32}$", repr=False)
     language: str = Field(
         default="und", pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$", max_length=35
@@ -82,6 +83,7 @@ class BillingCodes:
                 Preview(
                     code=body.code,
                     language=body.language,
+                    source=body.source if not native else "",
                     currency="RUB" if context.platega_available else "USD",
                 ),
             )

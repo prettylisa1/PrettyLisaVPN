@@ -591,13 +591,11 @@ it("previews and confirms gifts without exposing their code in a URL", async () 
 });
 
 it("requires a fresh preview after editing a gift and a separate confirmation", async () => {
-  const run = vi
-    .fn()
-    .mockResolvedValue({
-      kind: "gift",
-      months: 1200,
-      paid_until: "2126-01-01T00:00:00Z",
-    });
+  const run = vi.fn().mockResolvedValue({
+    kind: "gift",
+    months: 1200,
+    paid_until: "2126-01-01T00:00:00Z",
+  });
   render(<CodeEntry language="ru" run={run} />);
   fireEvent.click(screen.getByText("Промокод или сертификат"));
   const input = screen.getByRole("textbox");

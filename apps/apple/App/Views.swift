@@ -234,6 +234,9 @@ private struct PackagePicker: View {
     let context: CheckoutContext
     let renew: Bool
     let paymentDisabled: Bool
+    #if os(iOS)
+    let gift: GiftEntry
+    #endif
     let pay: (String) -> Void
     @State private var choice: String?
     @State private var dollars = false
@@ -264,6 +267,9 @@ private struct PackagePicker: View {
                 }.buttonStyle(.plain)
                  .accessibilityAddTraits(selected?.id == card.id ? .isSelected : [])
             }
+            #if os(iOS)
+            gift
+            #endif
             if preview {
                 Text(L("detail_11")).font(.footnote)
             } else if let selected {
@@ -317,17 +323,25 @@ struct SubscriptionView: View {
                     ? available.filter { $0.usd_preview != nil } : local).sorted { ($0.term ?? 0) > ($1.term ?? 0) }
                 Section(L("ui_subscription")) {
                     #if os(iOS)
-                    GiftEntry(model: model, billing: billing)
+                    let gift = GiftEntry(model: model, billing: billing)
+                    if cards.isEmpty { gift }
                     let lifetime = billing.lifetime == true
                     if lifetime { Text(GiftEntry.labels[5]) }
                     #else
                     let lifetime = false
                     #endif
                     if !cards.isEmpty {
+                        #if os(iOS)
+                        PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures, gift: gift) { id in
+                            model.openBillingPortal(card: id) { url in openURL(url) }
+                        }
+                        .disabled(model.busy)
+                        #else
                         PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures) { id in
                             model.openBillingPortal(card: id) { url in openURL(url) }
                         }
                         .disabled(model.busy)
+                        #endif
                     }
                     if cards.isEmpty && !lifetime {
                         Button(L(billing.plan == "PREMIUM" && billing.new_contract_required != true ? "subscription_renew" : "subscription_buy")) { model.openBillingPortal { url in openURL(url) } }

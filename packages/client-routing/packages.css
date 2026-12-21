@@ -98,6 +98,9 @@
 
 .gift-entry {
   grid-column: 1/-1;
+  background: #f0ebf7;
+  border-radius: 12px;
+  padding: 4px 12px;
   margin: 10px 0;
   color: #2c016d;
   font-size: 14px;

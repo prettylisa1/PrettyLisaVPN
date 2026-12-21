@@ -119,3 +119,33 @@ async def test_gift_redemption_is_atomic_and_environment_scoped(access_state):
         assert not overview.auto_renew and not overview.actions
         with pytest.raises(BillingConflictError):
             await codes.check(user, other, native=False, redeem=True)
+
+
+async def test_two_accounts_cannot_claim_the_same_gift(access_state):
+    from legacy_data import clean_up, create_dependencies
+
+    from prettylisavpn.billing.codes import BillingCodes, CodeInput, issue_gift
+    from prettylisavpn.billing.commerce import Commerce
+    from prettylisavpn.billing.operations import BillingConflictError
+    from prettylisavpn.billing.service import BillingOverviewService
+
+    _, pg, user, *_ = access_state
+    second, _, node = await create_dependencies(pg)
+    try:
+        async with pg.session() as s, s.begin():
+            body = CodeInput(code=issue_gift(s, "test", 3))
+        async with Redis.from_url(os.environ["VALKEY_URL"], decode_responses=True) as redis:
+            codes = BillingCodes(Commerce(pg, "test"), redis, AsyncMock())
+            results = await asyncio.gather(
+                codes.check(user, body, native=True, redeem=True),
+                codes.check(second, body, native=False, redeem=True),
+                return_exceptions=True,
+            )
+            assert sum(isinstance(result, BillingConflictError) for result in results) == 1
+            billing = BillingOverviewService(pg, AsyncMock())
+            accounts = [await billing.overview_for_account(owner) for owner in (user, second)]
+            assert sorted(account.plan for account in accounts) == ["FREE", "PREMIUM"]
+            winner = next(account for account in accounts if account.plan == "PREMIUM")
+            assert winner.new_contract_required and not winner.lifetime and not winner.auto_renew
+    finally:
+        await clean_up(pg, second, node)

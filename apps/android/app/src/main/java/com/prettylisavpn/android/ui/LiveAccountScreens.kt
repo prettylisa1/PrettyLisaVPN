@@ -259,45 +259,49 @@ private fun LiveSubscription(model: ScreenModel, register: () -> Unit, back: () 
         refreshing = state.loads[Area.BILLING]?.phase == LoadPhase.LOADING, refreshAtEnd = false) {
         ScreenHeading(tr(R.string.ui_subscription), back)
         LiveLoad(model, Area.BILLING) {
-            if (message.isNotBlank()) Text(message)
-            if (currentPlan != "PLATINUM" && currentPlan != "DEMO" && billing?.lifetime != true) {
-                TextButton(onClick = { expanded = !expanded }) { Text(tr(R.string.gift_label)) }
-                if (expanded) {
-                    if (BuildConfig.TELEVISION) TextButton(onClick = { openPortal(purchase = false) }, enabled = !state.busy && !model.fixture) { Text("QR") }
-                    if (billing?.autoRenew == true) Text(tr(R.string.gift_renew))
-                    else {
-                        OutlinedTextField(code, { code = it.take(32); months = 0; message = "" },
-                            Modifier.fillMaxWidth().testTag("gift-code"), singleLine = true,
-                            enabled = !state.busy, label = { Text(tr(R.string.gift_label)) })
-                        val forever = tr(R.string.gift_forever)
-                        val invalid = tr(R.string.gift_invalid)
-                        val success = tr(R.string.gift_done)
-                        if (months > 0) Text("Premium · " + (if (months == 1200) forever else tr(R.string.gift_months, months)) + " · 0 ₽")
-                        BrandActionButton(tr(if (months > 0) R.string.gift_activate else R.string.gift_apply), {
-                            val redeem = months > 0
-                            model.billingCode(code, language.code, redeem) { result ->
-                                val url = result?.portal
-                                when {
-                                    result == null -> message = invalid
-                                    url != null -> {
-                                        if (BuildConfig.TELEVISION) payment = url
-                                        else context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+            val giftEntry: @Composable () -> Unit = {
+                if (message.isNotBlank()) Text(message)
+                if (currentPlan != "PLATINUM" && currentPlan != "DEMO" && billing?.lifetime != true) BrandCard(Modifier.testTag("billing-gift")) {
+                    TextButton(onClick = { expanded = !expanded }) { Text(tr(R.string.gift_label) + if (expanded) "  −" else "  +") }
+                    if (expanded) {
+                        if (BuildConfig.TELEVISION) TextButton(onClick = { openPortal(purchase = false) }, enabled = !state.busy && !model.fixture) { Text("QR") }
+                        if (billing?.autoRenew == true) Text(tr(R.string.gift_renew))
+                        else {
+                            OutlinedTextField(code, { code = it.take(32); months = 0; message = "" },
+                                Modifier.fillMaxWidth().testTag("gift-code"), singleLine = true,
+                                enabled = !state.busy, label = { Text(tr(R.string.gift_label) + if (expanded) "  −" else "  +") })
+                            val forever = tr(R.string.gift_forever)
+                            val invalid = tr(R.string.gift_invalid)
+                            val success = tr(R.string.gift_done)
+                            if (months > 0) Text("Premium · " + (if (months == 1200) forever else tr(R.string.gift_months, months)) + " · 0 ₽")
+                            BrandActionButton(tr(if (months > 0) R.string.gift_activate else R.string.gift_apply), {
+                                val redeem = months > 0
+                                model.billingCode(code, language.code, redeem) { result ->
+                                    val url = result?.portal
+                                    when {
+                                        result == null -> message = invalid
+                                        url != null -> {
+                                            if (BuildConfig.TELEVISION) payment = url
+                                            else context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+                                        }
+                                        redeem -> {
+                                            message = success + " · " + (if (result.months == 1200) forever else readableDate(result.paidUntil.orEmpty(), locale, java.time.ZoneId.systemDefault()).orEmpty())
+                                            code = ""; months = 0; expanded = false
+                                        }
+                                        else -> months = result.months
                                     }
-                                    redeem -> {
-                                        message = success + " · " + (if (result.months == 1200) forever else readableDate(result.paidUntil.orEmpty(), locale, java.time.ZoneId.systemDefault()).orEmpty())
-                                        code = ""; months = 0; expanded = false
-                                    }
-                                    else -> months = result.months
                                 }
-                            }
-                        }, Modifier.testTag("gift-apply"), enabled = !state.busy && !model.fixture && code.isNotBlank() && billing?.pendingId == null)
+                            }, Modifier.testTag("gift-apply"), enabled = !state.busy && !model.fixture && code.isNotBlank() && billing?.pendingId == null)
+                        }
                     }
                 }
             }
+            if (cards.isEmpty()) giftEntry()
             if (cards.isNotEmpty()) PackagePicker(
                 cards, currency, language.code, locale,
                 tr(if (hasPaidAccess) R.string.ui_renew else R.string.plan_buy),
                 !state.busy && !model.fixture && (!state.data.paymentPending || billing?.pendingId != null),
+                giftEntry,
             ) { openPortal(card = it) }
             if (cards.isEmpty() && hasPaidAccess && billing?.lifetime != true && billing?.paidUntil != null)
                 BrandActionButton(tr(if (activePremium(currentPlan, billing.paidUntil, now)) R.string.ui_renew else R.string.plan_buy), { openPortal() },
