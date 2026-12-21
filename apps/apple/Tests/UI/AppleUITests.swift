@@ -245,6 +245,7 @@ final class AppleUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["SECURE_STORAGE_UNAVAILABLE"].exists)
             XCTAssertFalse(app.buttons["session-recovery"].exists)
             #if os(iOS)
+            XCTAssertFalse(app.buttons["login-disconnect"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["login-website"].firstMatch.exists)
             #endif
             let shot = XCTAttachment(screenshot: app.screenshot())
