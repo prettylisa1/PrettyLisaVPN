@@ -183,7 +183,10 @@ final class AppleUITests: XCTestCase {
             app.buttons["settings-advanced"].tap()
             let randomize = app.buttons["randomize-methods"]
             XCTAssertTrue(randomize.waitForExistence(timeout: 5))
+            let initialOrder = app.switches.allElementsBoundByIndex.map { $0.label }
             randomize.tap()
+            XCTAssertEqual(initialOrder, app.switches.allElementsBoundByIndex.map { $0.label })
+            XCTAssertTrue(app.buttons["save-methods"].isEnabled)
             let selection = app.switches.allElementsBoundByIndex.map { $0.label + ":" + String(describing: $0.value) }
             randomize.tap()
             XCTAssertNotEqual(app.switches.allElementsBoundByIndex.map { $0.label + ":" + String(describing: $0.value) }, selection)
@@ -191,6 +194,7 @@ final class AppleUITests: XCTestCase {
             app.buttons["nav-back"].tap()
             app.buttons["nav-about"].tap()
             XCTAssertTrue(app.buttons["about-support"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["about-document-terms"].exists)
             capture(app, "reference-about-\(theme)")
             let faq = app.buttons["faq-select"]
             XCTAssertTrue(faq.waitForExistence(timeout: 5))
@@ -203,6 +207,9 @@ final class AppleUITests: XCTestCase {
             for _ in 0..<3 where !app.buttons["about-support"].isHittable { app.swipeUp() }
             app.buttons["about-support"].tap()
             XCTAssertTrue(app.textFields["тема"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["support-attach"].exists)
+            XCTAssertFalse(app.buttons["support-send"].isEnabled)
+            if theme == "light" { capture(app, "reference-support-light") }
             app.buttons["nav-back"].tap()
             app.buttons["nav-home"].tap()
             XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: 5))
