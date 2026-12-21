@@ -121,3 +121,5 @@ circle.campaign-chart-acknowledged { fill: #ac73ff; stroke-width: 1; stroke-dash
 .reliability-page .panel button:not(.reliability-bar button) { border:1px solid #7136ca; color:#5f22d9; background:#fff; border-radius:7px; padding:7px 12px; cursor:pointer; }
 
 .relay-checks{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;padding:18px 20px;margin-bottom:25px;font-size:13px;color:#544e63}.relay-checks strong{color:#2c016d}.relay-checks progress{flex:1;min-width:100px;accent-color:#5f22d9}
+
+.relay-detail{flex-basis:100%;line-height:1.55}.relay-detail summary,.hour-measurements summary{cursor:pointer;color:#5f22d9}.relay-detail p{margin:8px 0 0}.hour-measurements details p{font-size:12px;white-space:normal;min-width:220px}

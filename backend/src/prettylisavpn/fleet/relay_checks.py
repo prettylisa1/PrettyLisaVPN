@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from prettylisavpn.client_vpn.methods import METHODS, base_method
 from prettylisavpn.client_vpn.model import ClientLeaseRecord
 from prettylisavpn.connections import Postgres
+from prettylisavpn.fleet.availability import outcome
 from prettylisavpn.fleet.domain import Node, Observation
 from prettylisavpn.fleet.managed import ManagedVpnMethod
 from prettylisavpn.fleet.method_check_model import MethodCheckRecord, RelayCheckRecord
@@ -85,6 +86,27 @@ class Matrix:
                 ] += 1
             else:
                 counts["pending"] += 1
+        return counts
+
+    def route_summary(self, now: datetime) -> dict[str, int]:
+        groups: dict[tuple[UUID, UUID], list[Route]] = {}
+        for key in self.routes:
+            groups.setdefault((key[0], key[1]), []).append(key)
+        counts = dict(total=len(groups), healthy=0, failed=0, unknown=0, pending=0, running=0)
+        for keys in groups.values():
+            rows = [self.checks[k] for k in keys if k in self.checks]
+            if any(r.claim_until and r.claim_until > now for r in rows):
+                counts["running"] += 1
+            states = [
+                r.status or "UNKNOWN"
+                for r in rows
+                if r.checked_at and now - FRESH <= r.checked_at <= now
+            ]
+            if not states:
+                counts["pending"] += 1
+                continue
+            status = outcome(states, len(states) == len(keys))
+            counts[status.lower() if status in ("HEALTHY", "FAILED") else "unknown"] += 1
         return counts
 
     def due(self, now: datetime) -> list[Route]:
