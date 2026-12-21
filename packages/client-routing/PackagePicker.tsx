@@ -9,6 +9,7 @@ export function PackagePicker({
   previewOnly,
   label,
   unavailable,
+  codeEntry,
   onPay,
 }: {
   cards: NativeCard[];
@@ -17,6 +18,7 @@ export function PackagePicker({
   previewOnly: boolean;
   label: string;
   unavailable: string;
+  codeEntry?: import("react").ReactNode;
   onPay: (id: string) => void;
 }) {
   const [id, select] = useState("");
@@ -96,6 +98,7 @@ export function PackagePicker({
           </label>
         );
       })}
+      {codeEntry}
       {preview ? (
         <p role="status">{unavailable}</p>
       ) : (

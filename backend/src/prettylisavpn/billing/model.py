@@ -260,3 +260,17 @@ class CommerceExposureRecord(Base):
     )
     variant: Mapped[int] = mapped_column(Integer)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GiftRecord(Base):
+    __tablename__ = "billing_gifts"
+    __table_args__ = (
+        CheckConstraint("months IN (1,3,12,1200)", name="ck_gift_term"),
+        Index("ix_gift_recipient", "recipient"),
+    )
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    environment: Mapped[str] = mapped_column(Text)
+    months: Mapped[int]
+    recipient: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,0 +1,10 @@
+<resources>
+    <string name="gift_label">Promo or gift code</string>
+    <string name="gift_apply">Apply</string>
+    <string name="gift_activate">Activate gift</string>
+    <string name="gift_done">Gift activated</string>
+    <string name="gift_invalid">Code unavailable</string>
+    <string name="gift_forever">Lifetime ∞</string>
+    <string name="gift_renew">Turn off auto-renewal first</string>
+    <string name="gift_months">%1$d mo.</string>
+</resources>

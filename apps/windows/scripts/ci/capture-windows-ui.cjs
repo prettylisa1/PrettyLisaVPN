@@ -1013,6 +1013,11 @@ async function main() {
   if ((await page.getByLabel("цена в рублях").locator("del").count()) !== 1)
     throw new Error("Backend discount must be shown");
   await screenshot("05a-subscription-free");
+  const giftToggle = page.locator(".gift-entry summary");
+  await giftToggle.click();
+  await page.locator(".gift-entry input").waitFor();
+  await screenshot("05a-gift-code");
+  await giftToggle.click();
   async function openWebsitePayment(name = "купить") {
     await page.evaluate(() => {
       delete document.documentElement.dataset.paymentReviewUrl;

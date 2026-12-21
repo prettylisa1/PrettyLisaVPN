@@ -1,3 +1,8 @@
+import {
+  CodeEntry,
+  labels as giftLabels,
+  type Reply,
+} from "../../../packages/client-routing/CodeEntry";
 import { PackagePicker } from "../../../packages/client-routing/PackagePicker";
 import { visibleCards } from "../../../packages/client-routing/nativeCards";
 import { offerCurrency } from "./checkout";
@@ -53,6 +58,7 @@ function App() {
   const [state, setState] = useState<Snapshot | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
+  const [giftNotice, setGiftNotice] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
   const [supportBusy, setSupportBusy] = useState(false);
   const [draftEmail, setEmail] = useState(""),
@@ -191,6 +197,35 @@ function App() {
     supportBusy ||
     !state ||
     ["CONNECTING", "VERIFYING", "DISCONNECTING"].includes(state.phase);
+  const codeEntry = state?.account &&
+    state.account.plan !== "DEMO" &&
+    billing?.plan !== "PLATINUM" &&
+    !billing?.lifetime && (
+      <CodeEntry
+        key={state.account.id}
+        language={language}
+        blocked={
+          billing?.auto_renew
+            ? "renew"
+            : billing?.pending
+              ? "pending"
+              : undefined
+        }
+        run={async (code, redeem) => {
+          const result = await send<Reply>("billingCode", {
+            code,
+            language,
+            action: redeem ? "redeem" : "preview",
+          });
+          if (redeem) setGiftNotice(giftLabels[language][3]);
+          if (redeem)
+            void send<Billing>("billing")
+              .then(setBilling)
+              .catch(() => setBilling(null));
+          return result;
+        }}
+      />
+    );
   return (
     <div className="shell">
       {state?.signedIn &&
@@ -852,9 +887,11 @@ function App() {
             {page === "subscription" && (
               <>
                 <h1 className="white">{t("subscription")}</h1>
+                {giftNotice && <p role="status">{giftNotice}</p>}
                 <section className="card">
                   {!!cards.length && (
                     <PackagePicker
+                      codeEntry={codeEntry}
                       cards={cards}
                       language={language}
                       previewOnly={
@@ -874,7 +911,9 @@ function App() {
                       }
                     />
                   )}
+                  {!cards.length && codeEntry}
                   {!cards.length &&
+                    !billing?.lifetime &&
                     (!billing?.current_price ||
                       billing.new_contract_required) &&
                     billing?.offers.map((offer) => (
@@ -919,8 +958,12 @@ function App() {
                         <PlanName plan={billing.plan} />
                       </h2>
                       <label>{t("paidUntil")}</label>
-                      <strong>{date(billing.paid_until)}</strong>
-                      {billing.paid_until && (
+                      <strong>
+                        {billing.lifetime
+                          ? giftLabels[language][5]
+                          : date(billing.paid_until)}
+                      </strong>
+                      {billing.paid_until && !billing.lifetime && (
                         <p>
                           {t("subscriptionDaysLeft")}:{" "}
                           {Math.max(

@@ -316,18 +316,25 @@ struct SubscriptionView: View {
                 let cards = (local.isEmpty && context.currency == "USD"
                     ? available.filter { $0.usd_preview != nil } : local).sorted { ($0.term ?? 0) > ($1.term ?? 0) }
                 Section(L("ui_subscription")) {
+                    #if os(iOS)
+                    GiftEntry(model: model, billing: billing)
+                    let lifetime = billing.lifetime == true
+                    if lifetime { Text(GiftEntry.labels[5]) }
+                    #else
+                    let lifetime = false
+                    #endif
                     if !cards.isEmpty {
                         PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures) { id in
                             model.openBillingPortal(card: id) { url in openURL(url) }
                         }
                         .disabled(model.busy)
                     }
-                    if cards.isEmpty {
+                    if cards.isEmpty && !lifetime {
                         Button(L(billing.plan == "PREMIUM" && billing.new_contract_required != true ? "subscription_renew" : "subscription_buy")) { model.openBillingPortal { url in openURL(url) } }
                             .disabled(model.busy || model.fixtures || billing.pending_operation_id != nil)
                     }
                     LabeledContent(L("dash_plan"), value: billing.plan).font(.subheadline)
-                    if let paidUntil = billing.paid_until {
+                    if !lifetime, let paidUntil = billing.paid_until {
                         LabeledContent(L("apple_paid_until"), value: formatDate(paidUntil))
                         if let date = WireJSON.date(paidUntil) {
                             TimelineView(.periodic(from: .now, by: 60)) { context in

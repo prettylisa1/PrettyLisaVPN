@@ -50,6 +50,22 @@ export function createBillingClient(
       signal.removeEventListener("abort", abort);
     }
   }
+  function portalUrl(value: unknown) {
+    const raw =
+      value && typeof value === "object" && "url" in value ? value.url : null;
+    if (
+      typeof raw !== "string" ||
+      !new RegExp(
+        "^" +
+          (new URL(base).hostname === "api.test.prettylisavpn.com"
+            ? "https://test\\.prettylisavpn\\.com"
+            : "https://prettylisavpn\\.com") +
+          "/account/#handoff=[A-Za-z0-9_-]{43}$",
+      ).test(raw)
+    )
+      throw new Error("PAYMENT_URL_NOT_ALLOWED");
+    return raw;
+  }
   return {
     catalog: async (signal) => {
       const response = await transport(base + "/billing/catalog", {
@@ -68,20 +84,32 @@ export function createBillingClient(
         initial_country: null,
         ...(card ? { card } : {}),
       });
-      const raw =
-        value && typeof value === "object" && "url" in value ? value.url : null;
+      return portalUrl(value);
+    },
+    code: async (token, signal, code, redeem) => {
+      const value = await request(
+        "/billing/codes/" + (redeem ? "redeem" : "preview"),
+        token,
+        signal,
+        { language: getLanguage(), code },
+      );
       if (
-        typeof raw !== "string" ||
-        !new RegExp(
-          "^" +
-            (new URL(base).hostname === "api.test.prettylisavpn.com"
-              ? "https://test\\.prettylisavpn\\.com"
-              : "https://prettylisavpn\\.com") +
-            "/account/#handoff=[A-Za-z0-9_-]{43}$",
-        ).test(raw)
+        value &&
+        typeof value === "object" &&
+        "kind" in value &&
+        value.kind === "gift" &&
+        "months" in value &&
+        typeof value.months === "number" &&
+        "paid_until" in value &&
+        typeof value.paid_until === "string"
       )
-        throw new Error("PAYMENT_URL_NOT_ALLOWED");
-      return raw;
+        return {
+          kind: "gift",
+          months: value.months,
+          paid_until: value.paid_until,
+        };
+      if (redeem) throw new Error("INVALID_RESPONSE");
+      return { kind: "promo", url: portalUrl(value) };
     },
     overview: async (token, signal) =>
       parseOverview(await request("/billing/overview", token, signal)),

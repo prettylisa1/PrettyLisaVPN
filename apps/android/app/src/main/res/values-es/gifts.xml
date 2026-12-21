@@ -1,0 +1,10 @@
+<resources>
+    <string name="gift_label">Código promocional o regalo</string>
+    <string name="gift_apply">Aplicar</string>
+    <string name="gift_activate">Activar regalo</string>
+    <string name="gift_done">Regalo activado</string>
+    <string name="gift_invalid">Código no disponible</string>
+    <string name="gift_forever">De por vida ∞</string>
+    <string name="gift_renew">Desactiva la renovación automática</string>
+    <string name="gift_months">%1$d meses</string>
+</resources>

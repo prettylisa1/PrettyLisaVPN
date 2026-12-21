@@ -90,3 +90,32 @@ async def test_native_handoff_retains_pre_vpn_context_in_server_session(access_s
         assert await service.context(token) == context
         await service.tokens.revoke(token)
         assert await service.context(token) is None
+
+
+async def test_gift_redemption_is_atomic_and_environment_scoped(access_state):
+    from prettylisavpn.billing.codes import BillingCodes, CodeInput, issue_gift
+    from prettylisavpn.billing.commerce import Commerce
+    from prettylisavpn.billing.operations import BillingConflictError
+    from prettylisavpn.billing.service import BillingOverviewService
+
+    _, pg, user, *_ = access_state
+    async with pg.session() as s, s.begin():
+        body = CodeInput(code=issue_gift(s, "test", 1200))
+        other = CodeInput(code=issue_gift(s, "test", 1))
+    async with Redis.from_url(os.environ["VALKEY_URL"], decode_responses=True) as redis:
+        codes = BillingCodes(Commerce(pg, "test"), redis, AsyncMock())
+        wrong = BillingCodes(Commerce(pg, "other"), redis, AsyncMock())
+        with pytest.raises(BillingConflictError):
+            await wrong.check(user, body, native=False, redeem=True)
+        await codes.check(user, body, native=True, redeem=False)
+        billing = BillingOverviewService(pg, AsyncMock())
+        assert (await billing.overview_for_account(user)).plan == "FREE"
+        left, right = await asyncio.gather(
+            *(codes.check(user, body, native=n, redeem=True) for n in (False, True))
+        )
+        assert left == right
+        overview = await billing.overview_for_account(user)
+        assert overview.lifetime and overview.paid_until == left["paid_until"]
+        assert not overview.auto_renew and not overview.actions
+        with pytest.raises(BillingConflictError):
+            await codes.check(user, other, native=False, redeem=True)

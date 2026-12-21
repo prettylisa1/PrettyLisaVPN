@@ -12,6 +12,7 @@ from prettylisavpn.auth.router import RequestOtpBody, bearer_token, request_otp
 from prettylisavpn.auth.service import InvalidOtpError
 from prettylisavpn.auth.session_service import AuthenticatedSessionHandler, InvalidSessionError
 from prettylisavpn.billing.checkout_context import CheckoutContext
+from prettylisavpn.billing.codes import BillingCodes, CodeInput
 from prettylisavpn.billing.commerce import Commerce, Preview
 from prettylisavpn.billing.domain import Overview
 from prettylisavpn.billing.operations import BillingOperationsService
@@ -231,3 +232,51 @@ async def offers(
     request: Request, body: Preview, user_id: Annotated[UUID, Depends(identity)]
 ) -> dict[str, Any] | None:
     return await cast(Commerce, request.app.state.commerce).preview(user_id, body)
+
+
+async def native_identity(
+    request: Request, token: Annotated[str | None, Depends(bearer_token)]
+) -> UUID:
+    if not token:
+        raise InvalidSessionError
+    account = await cast(
+        AuthenticatedSessionHandler, request.app.state.authenticated_sessions
+    ).authenticate(token)
+    account.require_registered()
+    return account.user_id
+
+
+@native_router.post("/codes/preview")
+async def native_preview_code(
+    request: Request, body: CodeInput, user: Annotated[UUID, Depends(native_identity)]
+) -> dict[str, Any]:
+    return await cast(BillingCodes, request.app.state.billing_codes).check(
+        user, body, redeem=False, native=True
+    )
+
+
+@native_router.post("/codes/redeem")
+async def native_redeem_code(
+    request: Request, body: CodeInput, user: Annotated[UUID, Depends(native_identity)]
+) -> dict[str, Any]:
+    return await cast(BillingCodes, request.app.state.billing_codes).check(
+        user, body, redeem=True, native=True
+    )
+
+
+@router.post("/codes/preview")
+async def web_preview_code(
+    request: Request, body: CodeInput, user: Annotated[UUID, Depends(identity)]
+) -> dict[str, Any]:
+    return await cast(BillingCodes, request.app.state.billing_codes).check(
+        user, body, redeem=False, native=False
+    )
+
+
+@router.post("/codes/redeem")
+async def web_redeem_code(
+    request: Request, body: CodeInput, user: Annotated[UUID, Depends(identity)]
+) -> dict[str, Any]:
+    return await cast(BillingCodes, request.app.state.billing_codes).check(
+        user, body, redeem=True, native=False
+    )

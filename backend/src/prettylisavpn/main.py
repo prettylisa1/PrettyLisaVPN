@@ -34,6 +34,7 @@ from prettylisavpn.auth.session_service import (
 from prettylisavpn.billing.cardlink import CallbackHandler, CardlinkAPI, CardlinkCallbacks
 from prettylisavpn.billing.cardlink_routes import router as cardlink_router
 from prettylisavpn.billing.cardlink_store import PostgresCardlinkReceipts
+from prettylisavpn.billing.codes import BillingCodes
 from prettylisavpn.billing.commerce import Commerce
 from prettylisavpn.billing.commerce_routes import router as commerce_router
 from prettylisavpn.billing.operations import BillingOperationsService
@@ -302,6 +303,10 @@ def create_app(
                     if isinstance(cache, Valkey)
                     else None
                 )
+                if isinstance(cache, Valkey):
+                    app.state.billing_codes = BillingCodes(
+                        app.state.commerce, cache.client, app.state.billing_web_sessions
+                    )
                 app.state.billing_renewals = (
                     BillingRenewals(
                         cast(Postgres, pg),

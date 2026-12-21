@@ -14,6 +14,7 @@ import { requestId } from "../billing/preferences";
 import { validatePaymentUrl } from "../native/paymentBrowser";
 import { loadConfig } from "../config/config";
 import { ApplicationProvider } from "../state/application";
+import { CodeEntry } from "../../../../packages/client-routing/CodeEntry";
 import { Subscription } from "../ui/Subscription";
 import { HomeCountryObserver } from "../ui/HomeCountryObserver";
 import type { PublicLocation } from "../location/publicLocation";
@@ -554,3 +555,64 @@ it.each([null, pending.id])(
     expect(billing.start).not.toHaveBeenCalled();
   },
 );
+
+it("previews and confirms gifts without exposing their code in a URL", async () => {
+  const result = {
+    kind: "gift",
+    months: 3,
+    paid_until: "2030-01-01T00:00:00Z",
+  };
+  const transport = vi
+    .fn()
+    .mockImplementation(async () => new Response(JSON.stringify(result)));
+  const client = createBillingClient(
+    "https://api.example.test",
+    transport,
+    1000,
+  );
+  for (const redeem of [false, true]) {
+    expect(
+      await client.code!(
+        "token",
+        new AbortController().signal,
+        "TEST123",
+        redeem,
+      ),
+    ).toEqual(result);
+    expect(transport).toHaveBeenLastCalledWith(
+      "https://api.example.test/billing/codes/" +
+        (redeem ? "redeem" : "preview"),
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining("TEST123"),
+      }),
+    );
+  }
+});
+
+it("requires a fresh preview after editing a gift and a separate confirmation", async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValue({
+      kind: "gift",
+      months: 1200,
+      paid_until: "2126-01-01T00:00:00Z",
+    });
+  render(<CodeEntry language="ru" run={run} />);
+  fireEvent.click(screen.getByText("Промокод или сертификат"));
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input, { target: { value: "abc" } });
+  fireEvent.click(screen.getByText("Применить"));
+  expect(await screen.findByText(/Пожизненно/)).toBeInTheDocument();
+  expect(run).toHaveBeenCalledWith("ABC", false);
+  fireEvent.change(input, { target: { value: "def" } });
+  expect(screen.queryByText("Активировать сертификат")).toBeNull();
+  fireEvent.click(screen.getByText("Применить"));
+  fireEvent.click(await screen.findByText("Активировать сертификат"));
+  expect(await screen.findByText(/Сертификат активирован/)).toBeInTheDocument();
+  expect(run.mock.calls).toEqual([
+    ["ABC", false],
+    ["DEF", false],
+    ["DEF", true],
+  ]);
+});

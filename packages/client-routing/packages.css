@@ -95,3 +95,37 @@
   opacity: 0.55;
   cursor: default;
 }
+
+.gift-entry {
+  grid-column: 1/-1;
+  margin: 10px 0;
+  color: #2c016d;
+  font-size: 14px;
+}
+.gift-entry summary {
+  cursor: pointer;
+  color: #5f22d9;
+  font-weight: 600;
+  padding: 8px 0;
+}
+.gift-entry summary svg {
+  vertical-align: middle;
+}
+.gift-entry input,
+.gift-entry button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #e4e4e4;
+  border-radius: 12px;
+  font: inherit;
+  margin-bottom: 6px;
+}
+.gift-entry button {
+  background: #5f22d9;
+  color: white;
+  cursor: pointer;
+}
+.gift-entry button:disabled {
+  opacity: 0.55;
+}

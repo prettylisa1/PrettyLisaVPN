@@ -607,3 +607,55 @@ private struct IOSAboutView: View {
     }
 }
 #endif
+
+#if os(iOS)
+struct GiftEntry: View {
+    @ObservedObject var model: AppModel
+    let billing: BillingOverview
+    @Environment(\.openURL) private var openURL
+    @State private var code = ""
+    @State private var preview: Int?
+    @State private var message = ""
+    static var labels: [String] {
+        switch CheckoutContext.current.language {
+        case "ru": return ["Промокод или сертификат", "Применить", "Активировать сертификат", "Сертификат активирован", "Код недоступен", "Пожизненно ∞", "Сначала отключите автопродление", "Сначала завершите оплату"]
+        case "de": return ["Aktions- oder Geschenkcode", "Anwenden", "Gutschein aktivieren", "Gutschein aktiviert", "Code nicht verfügbar", "Lebenslang ∞", "Zuerst automatische Verlängerung deaktivieren", "Zuerst Zahlung abschließen"]
+        case "es": return ["Código promocional o regalo", "Aplicar", "Activar regalo", "Regalo activado", "Código no disponible", "De por vida ∞", "Desactiva la renovación automática", "Completa el pago pendiente"]
+        case "fr": return ["Code promo ou cadeau", "Appliquer", "Activer le cadeau", "Cadeau activé", "Code indisponible", "À vie ∞", "Désactivez le renouvellement automatique", "Terminez le paiement en cours"]
+        case "zh": return ["优惠码或礼品码", "使用", "激活礼品", "已激活", "代码不可用", "终身 ∞", "请先关闭自动续订", "请先完成付款"]
+        default: return ["Promo or gift code", "Apply", "Activate gift", "Gift activated", "Code unavailable", "Lifetime ∞", "Turn off auto-renewal first", "Complete the pending payment first"]
+        }
+    }
+    var body: some View {
+        let labels = Self.labels
+        if !message.isEmpty { Text(message) }
+        if billing.plan != "PLATINUM" && billing.lifetime != true {
+            DisclosureGroup {
+                if billing.auto_renew || billing.pending_operation_id != nil {
+                    Text(labels[billing.auto_renew ? 6 : 7])
+                } else {
+                    TextField(labels[0], text: $code)
+                        .autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        .onChange(of: code) { _, _ in preview = nil; if !code.isEmpty { message = "" } }
+                    if let months = preview {
+                        let term = months == 1200 ? labels[5] : DateComponentsFormatter.localizedString(from: DateComponents(month: months), unitsStyle: .full) ?? ""
+                        Text("Premium · " + term + " · 0 ₽")
+                    }
+                    Button(labels[preview == nil ? 1 : 2]) {
+                        let redeem = preview != nil
+                        model.applyCode(code, redeem: redeem, open: { openURL($0) }) { reply in
+                            guard let reply else { message = labels[4]; return }
+                            if redeem {
+                                preview = nil
+                                code = ""
+                                message = labels[3]
+                            } else { preview = reply.months }
+                        }
+                    }.disabled(!(3...32).contains(code.count))
+                }
+            } label: { Label(labels[0], systemImage: "gift") }
+            .disabled(model.busy || model.fixtures)
+        }
+    }
+}
+#endif
