@@ -122,15 +122,24 @@ async def test_gift_redemption_is_atomic_and_environment_scoped(access_state):
 
 
 async def test_two_accounts_cannot_claim_the_same_gift(access_state):
-    from legacy_data import clean_up, create_dependencies
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from sqlalchemy import delete
 
     from prettylisavpn.billing.codes import BillingCodes, CodeInput, issue_gift
     from prettylisavpn.billing.commerce import Commerce
     from prettylisavpn.billing.operations import BillingConflictError
     from prettylisavpn.billing.service import BillingOverviewService
+    from prettylisavpn.subscriptions.domain import Subscription
+    from prettylisavpn.subscriptions.repository import SubscriptionRepository
 
     _, pg, user, *_ = access_state
-    second, _, node = await create_dependencies(pg)
+    second = uuid4()
+    async with pg.session() as s, s.begin():
+        s.add(UserRecord(id=second, email=f"gift-{second}@example.test"))
+        await s.flush()
+        await SubscriptionRepository(s).add(Subscription.new_free(second, datetime.now(UTC)))
     try:
         async with pg.session() as s, s.begin():
             body = CodeInput(code=issue_gift(s, "test", 3))
@@ -148,4 +157,5 @@ async def test_two_accounts_cannot_claim_the_same_gift(access_state):
             winner = next(account for account in accounts if account.plan == "PREMIUM")
             assert winner.new_contract_required and not winner.lifetime and not winner.auto_renew
     finally:
-        await clean_up(pg, second, node)
+        async with pg.session() as s, s.begin():
+            await s.execute(delete(UserRecord).where(UserRecord.id == second))
