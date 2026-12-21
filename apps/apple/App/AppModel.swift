@@ -32,6 +32,10 @@ import PrettyLisaCore
     @Published var busy = false
     @Published var otpSent = false
     #if os(iOS)
+    @Published private(set) var restoring = true
+    @Published private(set) var signingOut = false
+    private let accountPool = PhoneAccountPool()
+    private var lastTunnelDown = true
     @Published private(set) var resend: PhoneResend?
     @Published var logoutRecovery = false
     @Published var homeUnavailable = false
@@ -67,7 +71,7 @@ import PrettyLisaCore
               let url = URL(string: address) else { throw ClientError("INVALID_API_URL") }
         websiteOrigin = url.host == "api.test.prettylisavpn.com" ? "https://test.prettylisavpn.com" : "https://prettylisavpn.com"
         #if os(iOS)
-        let api = try API(base: url, transport: PhoneAccountTransport(upstream: SecureHTTPTransport()))
+        let api = try API(base: url, transport: PhoneAccountTransport(upstream: accountPool))
         #else
         let api = try API(base: url)
         #endif
@@ -105,7 +109,15 @@ import PrettyLisaCore
         fixtures = false; simulation = false
         #endif
         if let saved = UserDefaults.standard.stringArray(forKey: "methods"), !saved.isEmpty, saved.allSatisfy(Methods.all.contains) { methods = saved }
-        vpn.onChange = { [weak self] in self?.objectWillChange.send() }
+        vpn.onChange = { [weak self] in
+            #if os(iOS)
+            if let self, self.lastTunnelDown != self.vpn.localTunnelDown {
+                self.lastTunnelDown = self.vpn.localTunnelDown
+                self.accountPool.reset()
+            }
+            #endif
+            self?.objectWillChange.send()
+        }
         vpn.onAuthorizationLost = { [weak self] in self?.error = "REAUTH_REQUIRED"; self?.needsSignIn = true }
         #if DEBUG && targetEnvironment(simulator)
         simulator.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -124,7 +136,12 @@ import PrettyLisaCore
     var deviceLimited: Bool { profile?.deviceLimited == true }
     func reconcileIfAllowed() async {
         guard profile != nil, !deviceLimited, !Task.isCancelled else { return }
+        #if os(iOS)
+        guard !signingOut, !needsSignIn else { return }
+        await vpn.reconcile(skipIdlePhone: true)
+        #else
         await vpn.reconcile()
+        #endif
     }
     func perform(_ action: @escaping () async throws -> Void) {
         guard !busy else { return }
@@ -142,6 +159,9 @@ import PrettyLisaCore
         if value?.terminal == true || value?.status == 401 { needsSignIn = true }
     }
     func restore() async {
+        #if os(iOS)
+        defer { restoring = false }
+        #endif
         #if DEBUG
         if fixtures {
             do {
@@ -161,10 +181,22 @@ import PrettyLisaCore
         }
         #endif
         do {
-            backendVersion = try? WireJSON.decode(BackendVersion.self, from: await session.api.data("version")).application_version
+            #if os(iOS)
+            Task { await loadVersion() }
+            hasLocalSession = try await session.hasCredentials()
+            if hasLocalSession {
+                try await refresh()
+                Task { await reconcileIfAllowed() }
+            }
+            #else
+            await loadVersion()
             hasLocalSession = try await session.hasCredentials()
             if hasLocalSession { try await refresh(); await reconcileIfAllowed() }
+            #endif
         } catch { handle(error) }
+    }
+    private func loadVersion() async {
+        backendVersion = try? WireJSON.decode(BackendVersion.self, from: await session.api.data("version")).application_version
     }
     func requestOTP(_ email: String) {
         #if os(iOS)
@@ -182,13 +214,22 @@ import PrettyLisaCore
         perform {
             // Stop the previous identity's tunnel before replacing credentials. A revoked/expired
             // session may prevent remote cleanup, but cannot justify keeping its local tunnel up.
+            #if os(iOS)
+            await self.vpn.prepareAccountChange()
+            #else
             await self.vpn.disconnect()
+            #endif
             guard self.vpn.localTunnelDown else { throw ClientError("TUNNEL_STOP_FAILED") }
             try await self.session.login(email: email.trimmingCharacters(in: .whitespacesAndNewlines), code: code,
                                          installation: self.vault.installationID(), platform: self.platform, name: "PrettyLisaVPN " + self.platform)
             self.resetAccount()
             self.hasLocalSession = true
-            try await self.refresh(); await self.reconcileIfAllowed()
+            try await self.refresh()
+            #if os(iOS)
+            Task { await self.reconcileIfAllowed() }
+            #else
+            await self.reconcileIfAllowed()
+            #endif
         }
     }
     func refresh() async throws {
@@ -198,8 +239,14 @@ import PrettyLisaCore
         try Task.checkCancellation()
         guard epoch == messageEpoch else { throw CancellationError() }
         guard ["FREE", "PREMIUM", "PLATINUM"].contains(current.plan), (0...5).contains(current.active_device_count) else { throw ClientError("INVALID_RESPONSE") }
+        #if os(iOS)
+        // Publish the profile after locations so optional inbox and preference
+        // requests cannot take the session gate ahead of the country picker.
+        guard !signingOut else { throw CancellationError() }
+        #else
         profile = current
-        if deviceLimited { countries = nil; messages = []; billing = nil; return }
+        #endif
+        if current.deviceLimited { profile = current; countries = nil; messages = []; billing = nil; return }
         do {
             let loaded = try WireJSON.decode(Countries.self, from: await session.request("vpn/countries"))
             try Task.checkCancellation()
@@ -207,17 +254,22 @@ import PrettyLisaCore
             countries = loaded
             #if os(iOS)
             homeUnavailable = false
+            profile = current
             #endif
         } catch let failure as ClientError where failure.isTransportFailure {
             #if os(iOS)
             guard !Task.isCancelled, epoch == messageEpoch else { throw CancellationError() }
             homeUnavailable = true
+            profile = current
             #else
             throw failure
             #endif
         }
     }
     func loadMessages() async {
+        #if os(iOS)
+        guard !signingOut else { return }
+        #endif
         messageNow = Date()
         guard profile != nil, !needsSignIn, !deviceLimited, !fixtures, !messagesLoading,
               !messagesLoaded || popupMessage?.requiresLink == true,
@@ -333,6 +385,9 @@ import PrettyLisaCore
     }
 
     func syncPreferences() async {
+        #if os(iOS)
+        guard !signingOut else { return }
+        #endif
         guard let owner = profile?.id, !fixtures, !simulation, !deviceLimited, !needsSignIn else { return }
         let local = traffic
         let order = methods
@@ -395,10 +450,12 @@ import PrettyLisaCore
     }
     func logout() {
         perform {
-            if !self.deviceLimited { await self.disconnect() }
             #if os(iOS)
+            self.signingOut = true
+            defer { self.signingOut = false }
+            await self.vpn.prepareAccountChange()
             if case .failed(let reason) = self.connection, ClientError(reason).isTransportFailure,
-               self.vpn.localTunnelDown, self.vpn.lease == nil {
+               self.vpn.canForgetPhoneSession {
                 self.logoutRecovery = true
                 return
             }
@@ -409,6 +466,7 @@ import PrettyLisaCore
                 return
             }
             #else
+            if !self.deviceLimited { await self.disconnect() }
             guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") }
             try await self.session.logout()
             #endif
@@ -418,7 +476,7 @@ import PrettyLisaCore
     #if os(iOS)
     func confirmLocalLogout() {
         perform {
-            guard !self.vpn.busy, self.vpn.localTunnelDown, self.vpn.lease == nil else {
+            guard self.vpn.canForgetPhoneSession else {
                 throw ClientError("CLEANUP_UNCONFIRMED")
             }
             try await self.session.forget()
@@ -429,7 +487,11 @@ import PrettyLisaCore
     func forget() {
         perform {
             // Explicit local reset never claims that server-side logout or quota release succeeded.
+            #if os(iOS)
+            await self.vpn.prepareAccountChange()
+            #else
             if !self.deviceLimited { await self.disconnect() }
+            #endif
             guard self.vpn.localTunnelDown else { throw ClientError("TUNNEL_STOP_FAILED") }
             try await self.session.forget(); self.resetAccount()
         }
@@ -440,6 +502,8 @@ import PrettyLisaCore
         profile = nil; billing = nil; devices = []; messages = []; countries = nil
         supportRequest = nil; supportImages = []; supportReceipt = nil; supportFrozen = false
         #if os(iOS)
+        vpn.resetPhoneAccount()
+        country = "AUTO"
         homeUnavailable = false; logoutRecovery = false; resend = nil
         #endif
         otpSent = false; needsSignIn = false; hasLocalSession = false; page = .home

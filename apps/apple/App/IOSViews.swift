@@ -60,7 +60,13 @@ struct IOSRootView<Banners: View>: View {
         VStack(spacing: 0) {
             header
             banners().font(PhoneStyle.font(13))
-            if signedIn {
+            if model.restoring {
+                VStack(spacing: 16) {
+                    ProgressView().tint(PhoneStyle.mint)
+                    Text(L("ui_restoring_session")).foregroundStyle(PhoneStyle.card)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("restoring-session")
+            } else if signedIn {
                 if nested { backButton }
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .id(advanced ? "advanced" : model.page.rawValue)
@@ -165,7 +171,7 @@ struct IOSRootView<Banners: View>: View {
             settingsRow("ui_subscription", detail: "ui_manage_your_plan_and_payments", icon: "creditcard", id: "settings-subscription") { model.page = .subscription }
             settingsRow("ui_devices", detail: "ui_manage_account_access", icon: "desktopcomputer", id: "settings-devices") { model.page = .devices }
             settingsRow("advanced_settings", detail: "apple_methods", icon: "gearshape", id: "settings-advanced") { advanced = true }
-            settingsRow("ui_sign_out", detail: "dash_end_session", icon: "rectangle.portrait.and.arrow.right", id: "settings-logout", danger: true, action: onLogout)
+            settingsRow("ui_sign_out", detail: model.signingOut ? "processing" : "dash_end_session", icon: "rectangle.portrait.and.arrow.right", id: "settings-logout", danger: true, action: onLogout)
                 .disabled(model.busy)
         }
     }
@@ -185,7 +191,7 @@ struct IOSRootView<Banners: View>: View {
     }
     private var footer: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if signedIn && !nested {
+            if signedIn && !model.restoring && !nested {
                 HStack(alignment: .top, spacing: 4) {
                     tab(.home, icon: "house")
                     tab(.settings, icon: "gearshape")
@@ -260,8 +266,9 @@ private struct IOSLoginView: View {
                         Button(label("ui_sign_in_again")) { forget = true }
                             .accessibilityIdentifier("session-recovery")
                     }
-                    if model.vpn.state != .disconnected {
+                    if !model.vpn.localTunnelDown {
                         Button(label("vpn_disconnect")) { Task { await model.disconnect() } }
+                            .accessibilityIdentifier("login-disconnect")
                     }
                     Spacer(minLength: 0)
                     documents
@@ -444,7 +451,7 @@ private struct IOSHomeView: View {
                     }.padding(.horizontal, 22).frame(minHeight: 44)
                         .foregroundStyle(PhoneStyle.purple)
                         .overlay(Capsule().stroke(PhoneStyle.purple.opacity(0.4), lineWidth: 1.2))
-                }.disabled(!canStart).accessibilityIdentifier("country-picker")
+                }.disabled(!canStart || model.countries == nil).accessibilityIdentifier("country-picker")
                 if model.countries?.autopilot.available == false { Text(L("dash_no_countries")).font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary) }
                 Button(L(canStart ? "dash_connect" : "vpn_disconnect")) {
                     if canStart { model.connect() } else { Task { await model.disconnect() } }

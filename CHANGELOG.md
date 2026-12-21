@@ -9,7 +9,7 @@
 ### Коды в личном кабинете · тестовый контур
 
 Backend 1.9.5 → 1.10.0 (0068), Android 1.3.8 → 1.4.0 (93), Android TV 0.3.4 → 0.4.0 (11),
-Windows 1.3.5 → 1.4.0, Chrome 1.5.5 → 1.6.0, iOS 0.12.1 → 0.13.0, сайт 1.2.2 → 1.3.0.
+Windows 1.3.5 → 1.4.0, Chrome 1.5.5 → 1.6.0, iOS 0.12.2 → 0.13.0, сайт 1.2.2 → 1.3.0.
 Промокоды открывают пересчитанное предложение, сертификаты продлевают Premium без оплаты.
 macOS остаётся 0.11.4. [Условия и проверка](docs/gift-codes.md).
 
@@ -19,6 +19,11 @@ macOS остаётся 0.11.4. [Условия и проверка](docs/gift-co
 - Backend 1.9.4 to 1.9.5: exclude nodes from new VPN admissions after three target-side control failures, until a later verified data-path check confirms recovery. Existing tunnels, API contract and database schema are unchanged.
 - The client VPN worker reports the count and oldest age of sessions awaiting confirmed cleanup for at least one minute. Neither a timeout nor a failed command is proof that a grant was removed.
 - Android 1.3.8 (92) and Android TV 0.3.4 (10): retry transient cleanup failures without starting another tunnel until the previous session is confirmed closed.
+
+### iOS 0.12.1 → 0.12.2
+
+- При запуске показано восстановление сессии. Экран входа предлагает отключение только при работающем или меняющем состояние туннеле.
+- Загрузка стран идёт перед фоновыми запросами аккаунта. Вход и выход на телефоне без VPN-профиля и незавершённых операций больше не зависят от чтения текущей VPN-сессии.
 
 ### iOS 0.12.0 → 0.12.1
 

@@ -28,6 +28,11 @@ public enum ConnectionState: Equatable, Sendable {
     private var checkTask: Task<Void, Never>?
     private var checkID: UUID?
     private var stopping = false
+    // A lost create response must still be reconciled before changing accounts.
+    private var createUnconfirmed = false
+    public var canForgetPhoneSession: Bool { !busy && localTunnelDown && lease == nil && !createUnconfirmed }
+    private var idleOnPhone: Bool { localTunnelDown && lease == nil && !createUnconfirmed && driver.leaseID == nil }
+
     public var busy: Bool { operation != nil || stopping || checkTask != nil }
     public var localTunnelDown: Bool { driver.status == .down }
     public init(session: Session, driver: any TunnelDriver, keyPair: @escaping () -> (String, String)) {
@@ -90,10 +95,12 @@ public enum ConnectionState: Equatable, Sendable {
     }
     private func attempt(country: String, method: String, routing: RoutingPolicy) async throws {
         let keys = keyPair()
+        createUnconfirmed = true
         let data = try await session.request("vpn/sessions", method: "POST", body: WireJSON.encode([
             "country": country, "method": method, "public_key": keys.publicKey, "traffic_mode": routing.mode.rawValue
         ]), headers: ["Idempotency-Key": UUID().uuidString.lowercased()])
         lease = try WireJSON.decode(Lease.self, from: data)
+        createUnconfirmed = false
         guard let identifier = lease?.id else { throw ClientError("INVALID_RESPONSE") }
         let limit = Date().addingTimeInterval(65)
         while lease?.status == .PROVISIONING && Date() < limit {
@@ -134,19 +141,24 @@ public enum ConnectionState: Equatable, Sendable {
               driver.status == .up else { throw ClientError("EGRESS_MISMATCH") }
         verifiedIP = proof.ip
     }
-    public func reconcile() async {
+    public func reconcile(skipIdlePhone: Bool = false) async {
         guard !busy else { return }
         let id = UUID()
-        let task = Task { await self.reconcileState() }
+        let task = Task { await self.reconcileState(skipIdlePhone: skipIdlePhone) }
         checkTask = task; checkID = id
         await task.value
-        if checkID == id { checkTask = nil; checkID = nil }
+        if checkID == id {
+            checkTask = nil; checkID = nil
+            if skipIdlePhone { onChange?() }
+        }
     }
-    private func reconcileState() async {
+    private func reconcileState(skipIdlePhone: Bool) async {
         do {
             try await driver.reload()
             try Task.checkCancellation()
+            if skipIdlePhone && idleOnPhone { return }
             lease = try await row("current")
+            createUnconfirmed = false
             try Task.checkCancellation()
             guard let current = lease else {
                 if driver.status != .down { try await driver.stop() }
@@ -171,7 +183,19 @@ public enum ConnectionState: Equatable, Sendable {
             verifiedIP = nil
         }
     }
-    public func disconnect() async {
+    public func disconnect() async { await stop(accountChange: false) }
+
+    public func resetPhoneAccount() {
+        guard localTunnelDown, !busy else { return }
+        lease = nil
+        verifiedIP = nil
+        createUnconfirmed = false
+        if state != .disconnected { state = .disconnected }
+    }
+
+    public func prepareAccountChange() async { await stop(accountChange: true) }
+
+    private func stop(accountChange: Bool) async {
         guard !stopping else { return }
         stopping = true
         state = .disconnecting
@@ -181,15 +205,21 @@ public enum ConnectionState: Equatable, Sendable {
         checkTask = nil; checkID = nil
         await operation?.value
         operation = nil
-        do { try await cleanup(); state = .disconnected }
+        do { try await cleanup(accountChange: accountChange); state = .disconnected }
         catch { state = .failed((error as? ClientError)?.code ?? "CLEANUP_UNCONFIRMED") }
         stopping = false
     }
-    private func cleanup() async throws {
+    private func cleanup(accountChange: Bool = false) async throws {
         verifiedIP = nil
+        let wasDown = localTunnelDown
         try await driver.stop()
+        // A phone with no VPN profile, operation or lease has nothing to revoke.
+        // In particular, do not request an authenticated row before first login.
+        if accountChange, wasDown, idleOnPhone { return }
+        if accountChange, localTunnelDown, !(try await session.hasCredentials()) { return }
         let current: Lease?
         if let known = lease { current = known } else { current = try await row("current") }
+        createUnconfirmed = false
         guard let current else { return }
         let path = current.id.uuidString.lowercased()
         if current.status != .CLOSED {

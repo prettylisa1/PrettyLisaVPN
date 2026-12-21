@@ -3,6 +3,49 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// Reuse the successful login connection for account reads on the same route.
+/// Tunnel operations and egress proofs always use a fresh connection.
+public final class PhoneAccountPool: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private final class Connection: @unchecked Sendable {
+        let session = SecureHTTPTransport.makeSession(delegate: SecureHTTPTransport())
+        deinit { session.finishTasksAndInvalidate() }
+
+        func send(_ request: URLRequest) async throws -> (Data, Int) {
+            try await SecureHTTPTransport.execute(request, in: session)
+        }
+    }
+    private var pool: Connection?
+    private let direct = SecureHTTPTransport()
+
+    private func connection() -> Connection {
+        lock.lock(); defer { lock.unlock() }
+        if let pool { return pool }
+        let session = Connection()
+        pool = session
+        return session
+    }
+
+    public init() {}
+    public func reset() {
+        lock.lock(); defer { lock.unlock() }
+        pool = nil
+    }
+
+    public func send(_ request: URLRequest) async throws -> (Data, Int) {
+        guard let url = request.url, url.host == "api.test.prettylisavpn.com",
+              ["/auth/request-otp", "/auth/verify-otp", "/auth/refresh", "/auth/logout",
+               "/me", "/vpn/countries", "/messages", "/devices/preferences/sync"].contains(url.path)
+        else { return try await direct.send(request) }
+        var bounded = request
+        if ["/messages", "/devices/preferences/sync", "/auth/logout"].contains(url.path) {
+            bounded.timeoutInterval = min(request.timeoutInterval, 7)
+        }
+        do { return try await connection().send(bounded) }
+        catch { reset(); throw error }
+    }
+}
+
 /// Production already has APIFailoverTransport. Keep testing on its own origin.
 public struct PhoneAccountTransport: HTTPTransport {
     private let upstream: any HTTPTransport
