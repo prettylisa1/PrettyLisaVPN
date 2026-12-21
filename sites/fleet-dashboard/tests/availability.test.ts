@@ -72,3 +72,12 @@ test("retries do not give one server extra weight in the combined timeline", () 
   assert.match(availabilityDescription(combined), /2 из 3 .*Доступен: 75%/);
   assert.match(availabilityFill(measured("UNKNOWN", "HEALTHY"))!, /#b7aec9/);
 });
+
+test("one server-hour stays healthy despite failed diagnostic attempts", () => {
+  const result = {status:"HEALTHY", attempts:[{status:"FAILED"},{status:"HEALTHY"}]};
+  const history: AvailabilityHour[] = [{at:"2026-12-21T12:00:00Z",status:"HEALTHY",checks:1,modes:["SYNTHETIC"],measurements:[result]}];
+  const combined = combineAvailability([{history}])[0];
+  assert.equal(combined.counts.HEALTHY,1);
+  assert.equal(combined.counts.FAILED,0);
+  assert.deepEqual(checkTotals([{history,known_hours:1,successful_hours:1}]),{passed:1,total:1});
+});

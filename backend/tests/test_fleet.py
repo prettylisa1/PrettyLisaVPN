@@ -310,7 +310,7 @@ async def test_all_fleet_routes_delegate_and_monitoring_is_read_only():
         assert (await client.get("/admin/monitoring/availability?days=8")).status_code == 422
         assert (await client.post(base + "/checks")).status_code == 403
     assert fleet.enqueue.await_count == 2
-    fleet.monitoring.assert_awaited_once_with(None, 7)
+    fleet.monitoring.assert_awaited_once_with(None, 7, report=True)
     fleet.relay_summary.assert_awaited_once_with()
 
 
