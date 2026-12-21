@@ -54,7 +54,7 @@ export async function mountPortal(root) {
   const offerLanguage = document.documentElement.lang;
   const offerContext = () => ({source:offerSource,language:offerLanguage});
   const repeatLabel = ({ ru:"Автопродление", en:"Auto-renewal", es:"Renovación automática", fr:"Renouvellement automatique", de:"Automatische Verlängerung", zh:"自动续订" })[offerLanguage] || "Auto-renewal";
-  const [promoLabel, applyLabel, invalidLabel] = ({
+  const [, , invalidLabel] = ({
     ru: ["Промокод", "Применить", "Промокод недоступен"],
     en: ["Promo code", "Apply", "Code unavailable"],
     de: ["Aktionscode", "Anwenden", "Code nicht verfügbar"],
@@ -306,18 +306,6 @@ export async function mountPortal(root) {
     group.append(rows);
     choose(preferred);
     card.append(group);
-    if(campaign.manual){
-      const input=el("input");
-      input.placeholder=promoLabel;input.setAttribute("aria-label",promoLabel);input.maxLength=32;
-      input.value=campaign.applied??selection.code;
-      card.append(input,button(applyLabel,async()=>{
-        const code=input.value.trim().toUpperCase();
-        const next=await request("/offers",{code,currency:p.currency,...offerContext()});
-        if(!next)return notify(invalidLabel);
-        campaign={...next,applied:code,chosen:next.packages.some(item=>item.package===selection.package && item.code===code)?selection.package:next.packages.find(item=>item.code===code)?.package,revision:campaign.revision};
-        summary();
-      }));
-    }
     card.append(routePicker,terms,consent,pay);
     const seen=campaign.campaign, code=campaign.applied??"";
     const observer=new IntersectionObserver(entries=>{
@@ -530,14 +518,16 @@ export async function mountPortal(root) {
     contractMonths=value.contract_months??1;
     campaign = value.commerce;
     selection = null;
-    if (!choice && campaign?.manual) {
+    if (!choice && !overview.lifetime && !overview.auto_renew && (campaign?.manual || value.checkout_context?.promo)) {
       let linked;
       try {
         linked = JSON.parse(sessionStorage.getItem("prettylisa.promo") ?? "null");
         sessionStorage.removeItem("prettylisa.promo");
       } catch { /* Optional promotion link. */ }
+      if(value.checkout_context?.promo) linked={code:value.checkout_context.promo,at:Date.now()};
       if (linked && /^[A-Z0-9_-]{3,32}$/.test(linked.code) && Date.now() >= linked.at && Date.now() - linked.at < 3600000) {
         const applied = await request("/offers",{code:linked.code,currency:checkoutAvailable(checkoutContext)?"RUB":"USD",...offerContext()});
+        if (!applied && value.checkout_context?.promo) return checkoutError(invalidLabel);
         if (applied) campaign = {...applied,applied:linked.code,chosen:applied.packages.find(item=>item.code===linked.code)?.package};
       }
     }
@@ -616,21 +606,133 @@ export async function mountPortal(root) {
     }
     summary();
   }
+  const codeLabels = ({
+  "ru": [
+    "промокод или сертификат",
+    "применить",
+    "активировать сертификат",
+    "сертификат активирован",
+    "код недоступен",
+    "пожизненно ∞",
+    "сначала отключите автопродление",
+    "сначала завершите оплату"
+  ],
+  "en": [
+    "promo or gift code",
+    "apply",
+    "activate gift",
+    "gift activated",
+    "code unavailable",
+    "lifetime ∞",
+    "turn off auto-renewal first",
+    "complete the pending payment first"
+  ],
+  "de": [
+    "aktions- oder geschenkcode",
+    "anwenden",
+    "gutschein aktivieren",
+    "gutschein aktiviert",
+    "code nicht verfügbar",
+    "lebenslang ∞",
+    "zuerst automatische verlängerung deaktivieren",
+    "zuerst zahlung abschließen"
+  ],
+  "fr": [
+    "code promo ou cadeau",
+    "appliquer",
+    "activer le cadeau",
+    "cadeau activé",
+    "code indisponible",
+    "à vie ∞",
+    "désactivez le renouvellement automatique",
+    "terminez le paiement en cours"
+  ],
+  "es": [
+    "código promocional o regalo",
+    "aplicar",
+    "activar regalo",
+    "regalo activado",
+    "código no disponible",
+    "de por vida ∞",
+    "desactiva la renovación automática",
+    "completa el pago pendiente"
+  ],
+  "zh": [
+    "优惠码或礼品码",
+    "使用",
+    "激活礼品",
+    "已激活",
+    "代码不可用",
+    "终身 ∞",
+    "请先关闭自动续订",
+    "请先完成付款"
+  ]
+})[offerLanguage] ?? ["promo or gift code","apply","activate gift","gift activated","code unavailable","lifetime ∞","turn off auto-renewal first","complete the pending payment first"];
+  function codeEntry() {
+    const box = el("details", null, "portal-code");
+    box.append(el("summary", codeLabels[0]));
+    if (overview.auto_renew) {
+      box.append(el("p",codeLabels[6]));
+      return box;
+    }
+    const input=el("input");
+    input.placeholder=codeLabels[0];
+    input.setAttribute("aria-label",codeLabels[0]);
+    input.maxLength=32;
+    input.autocomplete="off";
+    input.spellcheck=false;
+    input.className="ym-disable-keys";
+    input.value=campaign?.applied??"";
+    const status=el("p");
+    status.role="status";
+    let confirmed="";
+    const apply=button(codeLabels[1],async()=>{
+      const code=input.value.trim().toUpperCase();
+      if (!code) return;
+      const redeem=confirmed===code;
+      input.disabled=true;
+      try {
+        const reply=await request(redeem?"/codes/redeem":"/codes/preview",{code,...offerContext()});
+        if(reply.kind==="promo" && !redeem){
+          const next=reply.offer;
+          campaign={...next,applied:code,chosen:next.packages.find(item=>item.code===code)?.package,revision:overview.revision};
+          return summary();
+        }
+        if(reply.kind!=="gift") throw new Error();
+        if(redeem){
+          await load();
+          root.prepend(el("p",codeLabels[3],"portal-badge"));
+          return;
+        }
+        confirmed=code;
+        status.textContent="premium · "+(reply.months===1200?codeLabels[5]:new Intl.NumberFormat(offerLanguage,{style:"unit",unit:"month",unitDisplay:"long"}).format(reply.months))+" · 0 ₽";
+        apply.textContent=codeLabels[2];
+      }catch(error){
+        if(error.status!==409 && error.status!==422) throw error;
+        status.textContent=error.code==="GIFT_PAYMENT_PENDING" ? codeLabels[7] : codeLabels[4];
+      }finally{input.disabled=false;}
+    });
+    input.addEventListener("input",()=>{confirmed="";apply.textContent=codeLabels[1];status.textContent="";});
+    box.append(input,status,apply);
+    box.open=!!campaign?.applied;
+    return box;
+  }
   function summary() {
     const planLabel =
       `${overview.plan.toLowerCase()} ${planEmoji[overview.plan] ?? ""}`.trim();
-    const showPurchase =
+    const showPurchase = !overview.lifetime && (
       !checkoutAvailable(checkoutContext) ||
       overview.new_contract_required ||
       overview.plan !== "PREMIUM" ||
       overview.replacement_action ||
-      overview.actions.includes("RENEW");
+      overview.actions.includes("RENEW"));
     screen(t.title, showPurchase ? null : t.fixedPrice);
     const card = el("section", null, "portal-plan");
     card.append(el("p", t.yourPlan), el("span", planLabel, "portal-badge"));
     if (overview.current_price && !showPurchase)
       card.append(el("h2", money(overview.current_price) + " / " + (contractMonths===1?t.month:new Intl.NumberFormat(offerLanguage,{style:"unit",unit:"month",unitDisplay:"long"}).format(contractMonths))));
-    if (overview.paid_until) {
+    if (overview.lifetime) card.append(el("p",codeLabels[5]));
+    else if (overview.paid_until) {
       card.append(el("p", t.paidUntil + " " + date(overview.paid_until)));
       card.append(el("p", t.daysLeft + ": " + Math.max(0, Math.ceil((Date.parse(overview.paid_until) - Date.now()) / 86400000)), "portal-days-left"));
     }
@@ -668,6 +770,11 @@ export async function mountPortal(root) {
     if (showPurchase && paid) card.prepend(purchaseCard({ signedIn: true, compact: true }));
     if (showPurchase && !paid) root.append(purchaseCard({ signedIn: true }));
     root.append(card);
+    if (!overview.lifetime && overview.plan!=="PLATINUM") {
+      const purchase = root.querySelector(".portal-purchase");
+      if (purchase) purchase.after(codeEntry());
+      else card.append(codeEntry());
+    }
     const live = overview.provider_mode === "LIVE" && overview.payment_operations_available;
     if (live && overview.actions.includes("CANCEL")) {
       const stop = button(t.cancelSubscription, cancel);
@@ -955,6 +1062,7 @@ export async function mountPortal(root) {
         const chosen = ["ru", "en", "de", "fr", "es", "zh"].includes(language)
           ? language
           : "en";
+        if (exchanged.checkout_context.promo) autoPay=false;
         if (exchanged.checkout_context.card) {
           autoPay = false;
           offerSource = "";

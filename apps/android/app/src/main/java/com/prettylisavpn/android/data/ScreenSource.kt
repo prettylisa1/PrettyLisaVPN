@@ -3,7 +3,9 @@ package com.prettylisavpn.android.data
 /** UI boundary. Credentials stay inside the auth coordinator, never in a Snapshot. */
 enum class Area { SESSION, HOME, COUNTRIES, LOCATION, DEVICES, BILLING, MESSAGES, SUPPORT, TRAFFIC }
 enum class Scenario { STANDARD, SLOW, FREE, EXPIRED, PLATINUM, EMPTY, DEVICE_LIMIT, STALE, OFFLINE, FAIL_NEXT, PAYMENT_PENDING }
-data class Device(val id: String, val name: String, val current: Boolean, val added: String, val lastLogin: String?, val active: Boolean = true, val pending: Boolean = false, val platform: String? = null)
+data class Device(val id: String, val name: String, val current: Boolean, val added: String, val lastLogin: String?, val active: Boolean = true, val pending: Boolean = false, val platform: String? = null) {
+    val manageableTV: Boolean get() = active && !pending && !current && platform == "ANDROID_TV"
+}
 data class Country(val code: String, val name: String, val quality: String, val available: Boolean)
 data class LocationOptions(val countries: List<Country>, val autopilotQuality: Int? = null)
 data class PaymentRoute(val id: String, val label: String, val currencies: Set<String>, val recurring: Set<String>)
@@ -62,6 +64,7 @@ class SourceFailure(message: String) : Exception(message)
 data class SupportTransfer(val phase: String = "IDLE", val fraction: Float = 0f)
 interface ScreenSource {
     suspend fun messageTarget(id: String, revision: Int, kind: String) {}
+    suspend fun billingCode(code: String, language: String, redeem: Boolean): CodeReply = error("BILLING_UNAVAILABLE")
     suspend fun billingPortal(language: String = "en", initialCountry: String? = null, card: String? = null): String = error("BILLING_UNAVAILABLE")
     val vpn: com.prettylisavpn.android.vpn.VpnActions? get() = null
     val supportTransfer: kotlinx.coroutines.flow.Flow<SupportTransfer> get() = kotlinx.coroutines.flow.flowOf(SupportTransfer())

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from prettylisavpn.auth.session_service import AccessIdentity, InvalidSessionError
 from prettylisavpn.auth_sessions.repository import AuthSessionRepository
-from prettylisavpn.devices.domain import DeviceStatus
+from prettylisavpn.devices.domain import DevicePlatform, DeviceStatus
 from prettylisavpn.devices.model import DevicePreferencesRecord, DeviceRecord
 from prettylisavpn.traffic.model import TrafficServiceRecord
 from prettylisavpn.users.domain import UserStatus
@@ -103,7 +103,7 @@ def reconcile(old: Snapshot | None, incoming: Report | Change) -> Snapshot:
     )
 
 
-async def verify_owner(session: AsyncSession, identity: AccessIdentity) -> None:
+async def verify_owner(session: AsyncSession, identity: AccessIdentity) -> DeviceRecord:
     identity.require_registered()
     user = await UserRepository(session).get_by_id(identity.user_id, for_update=True)
     auth = await AuthSessionRepository(session).get(identity.session_id)
@@ -120,12 +120,17 @@ async def verify_owner(session: AsyncSession, identity: AccessIdentity) -> None:
         or current.status != DeviceStatus.ACTIVE
     ):
         raise InvalidSessionError
+    return current
+
+
+def can_manage_remote(source: DevicePlatform, target: DevicePlatform) -> bool:
+    return source != DevicePlatform.ANDROID_TV and target == DevicePlatform.ANDROID_TV
 
 
 async def preferences(
     session: AsyncSession, identity: AccessIdentity, target: UUID, incoming: Report | Change | None
 ) -> Snapshot | None:
-    await verify_owner(session, identity)
+    current = await verify_owner(session, identity)
     device = await session.scalar(
         select(DeviceRecord)
         .where(
@@ -136,6 +141,8 @@ async def preferences(
         .with_for_update()
     )
     if not device or (isinstance(incoming, Report) and target != identity.device_id):
+        raise UnknownTarget
+    if target != identity.device_id and not can_manage_remote(current.platform, device.platform):
         raise UnknownTarget
     record = await session.get(DevicePreferencesRecord, target)
     old = Snapshot.model_validate(record.snapshot) if record else None

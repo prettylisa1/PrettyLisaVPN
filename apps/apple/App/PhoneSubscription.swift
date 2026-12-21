@@ -34,10 +34,12 @@ struct PhoneSubscription: View {
             }
             if let billing = model.billing, let paid = billing.paid_until,
                ["PREMIUM", "PLATINUM"].contains(plan), billing.status != "EXPIRED" {
-                if packages.isEmpty { purchase }
+                if packages.isEmpty && billing.lifetime != true { purchase }
+                GiftEntry(model: model, billing: billing)
                 access(billing, paid: paid)
             } else {
                 if packages.isEmpty { premium }
+                if let billing = model.billing { GiftEntry(model: model, billing: billing) }
                 Text(L("ui_your_plan") + " · " + PhonePlan.label(plan))
                     .font(PhoneStyle.font(14, .medium)).foregroundStyle(PhoneStyle.card)
             }
@@ -113,8 +115,8 @@ struct PhoneSubscription: View {
         PhoneCard {
             Text(PhonePlan.label(plan)).font(PhoneStyle.font(18, .bold))
             if plan == "PLATINUM" { Text(L("subscription_platinum")) }
-            detail("subscription_active_until", formatDate(paid))
-            if let date = WireJSON.date(paid) {
+            if billing.lifetime == true { Text(GiftEntry.labels[5]) } else { detail("subscription_active_until", formatDate(paid)) }
+            if billing.lifetime != true, let date = WireJSON.date(paid) {
                 TimelineView(.periodic(from: .now, by: 60)) { tick in
                     HStack {
                         Text(L("subscription_days_left_label"))
@@ -122,7 +124,7 @@ struct PhoneSubscription: View {
                     }.font(PhoneStyle.font(15, .semibold)).foregroundStyle(PhoneStyle.chrome)
                 }
             }
-            if billing.new_contract_required != true, let price = billing.current_price, let code = price.currency {
+            if billing.lifetime != true, billing.new_contract_required != true, let price = billing.current_price, let code = price.currency {
                 detail("apple_contract_price", amount(price.amount_minor, code))
             } else if let price = billing.offers.first?.prices[context.currency] {
                 detail("subscription_per_month", amount(price.amount_minor, context.currency))

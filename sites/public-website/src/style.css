@@ -1518,6 +1518,14 @@ a:hover {
 .portal-plan p {
   color: #5b5b5b;
 }
+.portal-code {
+  margin-block: 8px 16px;
+  color: #5b5b5b;
+  font-size: 14px;
+}
+.portal-code summary { cursor: pointer; font-weight: 400; padding: 8px 0; }
+.portal-code input { display: block; width: 100%; max-width: 32ch; margin-top: 12px; }
+.portal-code p:empty { display: none; }
 .portal-badge {
   color: #2c016d;
   font-weight: 600;

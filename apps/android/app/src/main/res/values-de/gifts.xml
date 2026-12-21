@@ -1,0 +1,10 @@
+<resources>
+    <string name="gift_label">aktions- oder geschenkcode</string>
+    <string name="gift_apply">anwenden</string>
+    <string name="gift_activate">gutschein aktivieren</string>
+    <string name="gift_done">gutschein aktiviert</string>
+    <string name="gift_invalid">code nicht verfügbar</string>
+    <string name="gift_forever">lebenslang ∞</string>
+    <string name="gift_renew">zuerst automatische verlängerung deaktivieren</string>
+    <string name="gift_months">%1$d mon.</string>
+</resources>

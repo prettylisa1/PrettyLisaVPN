@@ -400,6 +400,18 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
               return controller.devices();
             case "revokeDevice":
               return controller.revokeDevice(text(data.id, 36));
+            case "billingCode": {
+              const result = await controller.billingCode(
+                text(data.code, 32),
+                languageCode(data.language),
+                data.action === "redeem",
+              );
+              if ("url" in result) {
+                await chrome.tabs.create({ url: result.url });
+                return { kind: "promo" };
+              }
+              return result;
+            }
             case "billingPortal": {
               await chrome.tabs.create({
                 url: data.card

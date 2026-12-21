@@ -1504,6 +1504,33 @@ export class Controller {
     );
     this.messageSession(expected);
   }
+  async billingCode(code: string, language: string, redeem: boolean) {
+    this.requireActiveDevice();
+    const result = await this.request(
+      "/billing/codes/" + (redeem ? "redeem" : "preview"),
+      this.json({ code, language }),
+    );
+    if (
+      result &&
+      typeof result === "object" &&
+      "kind" in result &&
+      result.kind === "promo" &&
+      !redeem
+    )
+      return { kind: "promo", url: portalURL(result) };
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !("kind" in result) ||
+      result.kind !== "gift"
+    )
+      throw new Error("INVALID_RESPONSE");
+    return {
+      kind: "gift",
+      ...("months" in result ? { months: result.months } : {}),
+      ...("paid_until" in result ? { paid_until: result.paid_until } : {}),
+    };
+  }
   async billingPortal(
     language = "en",
     initialCountry: string | null = null,

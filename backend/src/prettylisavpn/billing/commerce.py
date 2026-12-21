@@ -143,6 +143,8 @@ class Campaign(StrictModel):
     priority: int = Field(default=0, ge=-2147483648, le=2147483647)
     replaces: UUID | None = None
     preview_live: bool = False
+    # Explicit code entry only. Keep ordinary checkout and tester tariff previews intact.
+    code_only: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     testers: dict[str, int] = Field(default_factory=dict)
     assignments: dict[str, int] = Field(default_factory=dict)
     exclude: tuple[str, ...] = ()
@@ -197,6 +199,8 @@ class Campaign(StrictModel):
                 not 0 <= index < len(self.variants)
                 for index in (*self.testers.values(), *self.assignments.values())
             )
+            or self.code_only
+            and (self.kind != "promo" or any(p.automatic for v in self.variants for p in v.promos))
             or self.kind != "promo"
             and any(not v.packages for v in self.variants)
             or self.kind != "experiment"
@@ -440,6 +444,12 @@ async def resolve(
     for row in rows:
         c = Campaign.model_validate(row.document)
         preview = row.published_at is None
+        if c.code_only and not body.code:
+            continue
+        # A tester keeps their preview unless they explicitly supply a separate,
+        # eligible published code. Never fall through to a different draft.
+        if candidates and candidates[0][4] and (preview or not c.code_only):
+            continue
         if preview:
             if email not in c.testers:
                 continue
@@ -449,7 +459,7 @@ async def resolve(
                 continue
             idx = c.assignments.get(email, c.allocate(row.id, user))
         candidates.append((row.id, c, c.variants[idx], idx, preview))
-        if preview:
+        if preview and not body.code:
             break
     if not candidates:
         return None

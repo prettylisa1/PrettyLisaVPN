@@ -356,6 +356,38 @@ import PrettyLisaCore
         } catch let failure as ClientError where failure.code == "device_limit_reached" { }
         try await refresh()
     }
+    #if os(iOS)
+    struct CodeReply: Decodable {
+        let kind: String
+        let months: Int?
+        let paid_until: String?
+    }
+    func applyCode(_ code: String, redeem: Bool, open: @escaping (URL) -> Void, result: @escaping (CodeReply?) -> Void) {
+        guard !deviceLimited, !fixtures, let owner = profile?.id else { return }
+        perform {
+            do {
+                let body = ["code": code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), "language": CheckoutContext.current.language]
+                let data = try await self.session.request(redeem ? "billing/codes/redeem" : "billing/codes/preview", method: "POST", body: WireJSON.encode(body))
+                guard self.profile?.id == owner else { return }
+                let reply = try WireJSON.decode(CodeReply.self, from: data)
+                if !redeem, reply.kind == "promo" {
+                    let portal = try WireJSON.decode(BillingPortal.self, from: data)
+                    open(try portal.validatedURL(websiteOrigin: self.websiteOrigin))
+                    return
+                }
+                guard reply.kind == "gift", [1, 3, 12, 1200].contains(reply.months ?? 0), reply.paid_until != nil else { throw ClientError("INVALID_RESPONSE") }
+                result(reply)
+                if redeem {
+                    await self.loadPage()
+                    try? await self.refresh()
+                }
+            } catch {
+                result(nil)
+                if let failure = error as? ClientError, failure.terminal || failure.status == 401 { throw failure }
+            }
+        }
+    }
+    #endif
     func openBillingPortal(cancel: Bool = false, card: String? = nil, _ open: @escaping (URL) -> Void) {
         guard !deviceLimited else { return }
         guard !fixtures else { error = "FIXTURE_NO_PAYMENT"; return }

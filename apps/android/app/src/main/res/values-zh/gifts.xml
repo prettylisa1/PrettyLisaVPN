@@ -1,0 +1,10 @@
+<resources>
+    <string name="gift_label">优惠码或礼品码</string>
+    <string name="gift_apply">使用</string>
+    <string name="gift_activate">激活礼品</string>
+    <string name="gift_done">已激活</string>
+    <string name="gift_invalid">代码不可用</string>
+    <string name="gift_forever">终身 ∞</string>
+    <string name="gift_renew">请先关闭自动续订</string>
+    <string name="gift_months">%1$d 个月</string>
+</resources>

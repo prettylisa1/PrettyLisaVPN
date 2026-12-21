@@ -283,3 +283,22 @@ def test_commerce_preview_is_authenticated_and_same_origin(web):
     assert client.post(path, json={}).status_code == 403
     assert client.post(path, headers=HEADERS, json={}).json() is None
     assert app.state.commerce.preview.await_args.args[0] == user
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("action", ["preview", "redeem"])
+def test_account_bound_codes(web, native, action):
+    client, app, _, user, _ = web
+    app.state.billing_codes = SimpleNamespace(
+        check=AsyncMock(return_value={"kind": "gift", "months": 3})
+    )
+    path = ("/billing" if native else "/api/web/billing") + "/codes/" + action
+    body = {"code": "TEST123"}
+    assert client.post(path, json=body).status_code == (401 if native else 403)
+    headers = {"Authorization": "Bearer native"} if native else HEADERS
+    assert client.post(path, json={"code": "bad secret"}, headers=headers).status_code == 422
+    response = client.post(path, json=body, headers=headers)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    call = app.state.billing_codes.check.await_args
+    assert call.args[0] == user and call.args[1].code == "TEST123"
+    assert call.kwargs == {"native": native, "redeem": action == "redeem"}

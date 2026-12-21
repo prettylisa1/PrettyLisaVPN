@@ -587,7 +587,7 @@ struct IOSDevicesView: View {
             if visible.isEmpty { Text(L("ui_no_devices_to_display")).foregroundStyle(PhoneStyle.card) }
             ForEach(visible) { device in
                 PhoneCard {
-                    let canEdit = device.status == "ACTIVE" && !model.deviceLimited && !model.fixtures
+                    let canEdit = device.manageableTV && !model.deviceLimited && !model.fixtures
                     let details = VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(device.device_name).font(PhoneStyle.font(18, .bold))
@@ -720,6 +720,61 @@ private struct IOSAboutView: View {
             Text(label).font(PhoneStyle.font(12))
             Text(value).font(PhoneStyle.font(14)).textSelection(.enabled)
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+#endif
+
+#if os(iOS)
+struct GiftEntry: View {
+    @ObservedObject var model: AppModel
+    let billing: BillingOverview
+    @Environment(\.openURL) private var openURL
+    @State private var code = ""
+    @State private var preview: Int?
+    @State private var message = ""
+    static var labels: [String] {
+        switch CheckoutContext.current.language {
+        case "ru": return ["промокод или сертификат", "применить", "активировать сертификат", "сертификат активирован", "код недоступен", "пожизненно ∞", "сначала отключите автопродление", "сначала завершите оплату"]
+        case "de": return ["aktions- oder geschenkcode", "anwenden", "gutschein aktivieren", "gutschein aktiviert", "code nicht verfügbar", "lebenslang ∞", "zuerst automatische verlängerung deaktivieren", "zuerst zahlung abschließen"]
+        case "es": return ["código promocional o regalo", "aplicar", "activar regalo", "regalo activado", "código no disponible", "de por vida ∞", "desactiva la renovación automática", "completa el pago pendiente"]
+        case "fr": return ["code promo ou cadeau", "appliquer", "activer le cadeau", "cadeau activé", "code indisponible", "à vie ∞", "désactivez le renouvellement automatique", "terminez le paiement en cours"]
+        case "zh": return ["优惠码或礼品码", "使用", "激活礼品", "已激活", "代码不可用", "终身 ∞", "请先关闭自动续订", "请先完成付款"]
+        default: return ["promo or gift code", "apply", "activate gift", "gift activated", "code unavailable", "lifetime ∞", "turn off auto-renewal first", "complete the pending payment first"]
+        }
+    }
+    var body: some View {
+        let labels = Self.labels
+        if !message.isEmpty { Text(message) }
+        if billing.plan != "PLATINUM" && billing.lifetime != true {
+            DisclosureGroup {
+                if billing.auto_renew || billing.pending_operation_id != nil {
+                    Text(labels[billing.auto_renew ? 6 : 7])
+                } else {
+                    TextField(labels[0], text: $code)
+                        .textFieldStyle(.roundedBorder).foregroundStyle(PhoneStyle.ink)
+                        .autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        .onChange(of: code) { _, _ in preview = nil; if !code.isEmpty { message = "" } }
+                    if let months = preview {
+                        let term = months == 1200 ? labels[5] : DateComponentsFormatter.localizedString(from: DateComponents(month: months), unitsStyle: .full) ?? ""
+                        Text(verbatim: "premium · " + term + " · 0 ₽")
+                    }
+                    Button(labels[preview == nil ? 1 : 2]) {
+                        let redeem = preview != nil
+                        model.applyCode(code, redeem: redeem, open: { openURL($0) }) { reply in
+                            guard let reply else { message = labels[4]; return }
+                            if redeem {
+                                preview = nil
+                                code = ""
+                                message = labels[3]
+                            } else { preview = reply.months }
+                        }
+                    }.disabled(!(3...32).contains(code.count))
+                }
+            } label: { Label(labels[0], systemImage: "gift") }
+            .font(PhoneStyle.font(14)).foregroundStyle(PhoneStyle.card)
+            .tint(PhoneStyle.card).padding(.horizontal, 8)
+            .disabled(model.busy || model.fixtures)
+        }
     }
 }
 #endif

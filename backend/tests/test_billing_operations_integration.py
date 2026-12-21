@@ -682,6 +682,14 @@ async def test_private_preview_overrides_parallel_campaign_then_grants_once(stat
         return key
 
     try:
+        separate = await create(
+            kind="promo",
+            code_only=True,
+            variants=[dict(name="Manual", weight=100, promos=[dict(code="PRIVATE", percent=10)])],
+        )
+        assert await service.change(Change(id=separate, action="publish"))
+        assert await service.preview(user, Preview()) is None
+        assert (await service.preview(user, Preview(code="PRIVATE")))["campaign"] == str(separate)
         for priority in (1, 2):
             live = await create(priority=priority)
             assert await service.change(Change(id=live, action="publish"))
@@ -711,6 +719,9 @@ async def test_private_preview_overrides_parallel_campaign_then_grants_once(stat
         )
         assert not (await service.report())[0]["document"]["preview_live"]
         assert await service.change(Change(id=draft, action="preview"))
+        assert (await service.preview(user, Preview()))["campaign"] == str(draft)
+        assert await service.preview(user, Preview(code="SAVE")) is None
+        assert (await service.preview(user, Preview(code="PRIVATE")))["campaign"] == str(separate)
         view = await service.preview(user, Preview(seen=draft, code="GIFT"))
         assert view["preview"] and view["variant"] == 1 and view["packages"][0]["total"] == 0
         data = await body(

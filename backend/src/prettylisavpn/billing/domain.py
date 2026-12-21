@@ -161,6 +161,7 @@ class Overview(StrictModel):
     plan: SubscriptionPlan
     status: Literal["FREE", "ACTIVE", "CANCELED", "EXPIRED"]
     paid_until: datetime | None
+    lifetime: bool = Field(default=False, exclude_if=lambda value: not value)
     auto_renew: bool
     current_price: CurrentPrice | None = None
     next_charge_at: AwareDatetime | None = None

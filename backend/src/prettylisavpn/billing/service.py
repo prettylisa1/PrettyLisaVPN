@@ -28,6 +28,7 @@ from prettylisavpn.billing.model import (
     BillingContractRecord,
     BillingOperationRecord,
     ClientGroupMembershipRecord,
+    GiftRecord,
     SubscriptionPriceRecord,
 )
 from prettylisavpn.billing.operations_domain import Action, Currency
@@ -116,8 +117,24 @@ async def read_context(
     group_id = membership.group_id if membership else DEFAULT_GROUP_ID
     subscription = SubscriptionRepository._to_domain(record)
     catalog = Catalog.model_validate(catalog_record.document) if catalog_record else Catalog()
+    gift_months = (
+        await session.scalar(
+            select(GiftRecord.months)
+            .where(
+                GiftRecord.recipient == user_id, GiftRecord.paid_until == record.current_period_end
+            )
+            .limit(1)
+        )
+        if subscription.plan == SubscriptionPlan.PREMIUM
+        else None
+    )
+    gifted = gift_months is not None and price is None
     new_contract_required = bool(
-        (price is None and subscription.plan in (SubscriptionPlan.FREE, SubscriptionPlan.PLATINUM))
+        gifted
+        or (
+            price is None
+            and subscription.plan in (SubscriptionPlan.FREE, SubscriptionPlan.PLATINUM)
+        )
         or (account and account.renewal_canceled_at is not None)
     )
     purchase_action: Action = "SUBSCRIBE" if new_contract_required else "RENEW"
@@ -236,6 +253,8 @@ async def read_context(
         next_charge_at=account.next_charge_at if account else None,
         new_contract_required=new_contract_required,
     )
+    if gift_months == 1200 and overview.plan == SubscriptionPlan.PREMIUM:
+        overview = overview.model_copy(update={"lifetime": True, "actions": [], "offers": []})
     return OverviewContext(
         overview,
         record,

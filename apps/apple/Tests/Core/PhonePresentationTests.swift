@@ -2,6 +2,18 @@ import XCTest
 @testable import PrettyLisaCore
 
 final class PhonePresentationTests: XCTestCase {
+    func testManageOnlyAnotherActiveTV() {
+        func allowed(_ platform: String, _ status: String, current: Bool = false) -> Bool {
+            Device(id: UUID(), device_name: "Android TV", platform: platform, status: status,
+                   created_at: "2026-01-01T00:00:00Z", last_login_at: nil, is_current: current).manageableTV
+        }
+        XCTAssertTrue(allowed("ANDROID_TV", "ACTIVE"))
+        XCTAssertFalse(allowed("ANDROID_TV", "ACTIVE", current: true))
+        XCTAssertFalse(allowed("ANDROID_TV", "PENDING"))
+        XCTAssertFalse(allowed("ANDROID_TV", "REVOKED"))
+        XCTAssertFalse(allowed("IOS", "ACTIVE"))
+    }
+
     func testVersionLabels() {
         XCTAssertEqual(PhoneVersion.display("1.9.2-dev.50300835720+g3374c6f"), "1.9.2")
         XCTAssertEqual(PhoneVersion.display("0.12.0"), "0.12.0")
