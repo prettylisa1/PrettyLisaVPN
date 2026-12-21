@@ -21,6 +21,16 @@ public enum ConnectionState: Equatable, Sendable {
     public private(set) var verifiedIP: String?
     public var onChange: (() -> Void)?
     public var onAuthorizationLost: (() -> Void)?
+    public var onLocalStop: (() -> Void)?
+    public var disconnectPollWindow: TimeInterval = 35
+    public func inspectPhoneTunnel(stopRequested: Bool) async throws {
+        try await driver.reload()
+        if stopRequested {
+            try await driver.stop()
+            onLocalStop?()
+        }
+        onChange?()
+    }
     private let session: Session
     private let driver: any TunnelDriver
     private let keyPair: () -> (privateKey: String, publicKey: String)
@@ -65,8 +75,9 @@ public enum ConnectionState: Equatable, Sendable {
             state = .failed("INVALID_SELECTION"); return
         }
         operation = Task {
-            defer { operation = nil }
+            defer { operation = nil; onChange?() }
             do {
+                try Task.checkCancellation()
                 try await cleanup()
                 var lastCode = "VPN_UNAVAILABLE"
                 for method in methods {
@@ -78,7 +89,9 @@ public enum ConnectionState: Equatable, Sendable {
                     } catch {
                         lastCode = (error as? ClientError)?.code ?? "CONNECTION_FAILED"
                         // Also discovers a peer whose POST response was lost; never allocate over an uncertain peer.
-                        try await Task { try await self.cleanup() }.value
+                        // Explicit disconnect owns cleanup once cancellation is requested.
+                        try Task.checkCancellation()
+                        try await cleanup()
                         try Task.checkCancellation()
                         if let failure = error as? ClientError,
                            failure.terminal || ["FREE_QUOTA_EXHAUSTED", "FREE_QUOTA_RESERVED", "VPN_CLEANUP_PENDING",
@@ -90,7 +103,9 @@ public enum ConnectionState: Equatable, Sendable {
                 }
                 throw ClientError(lastCode)
             } catch is CancellationError { }
-            catch { state = .failed((error as? ClientError)?.code ?? "CONNECTION_FAILED") }
+            catch {
+                if !stopping { state = .failed((error as? ClientError)?.code ?? "CONNECTION_FAILED") }
+            }
         }
     }
     private func attempt(country: String, method: String, routing: RoutingPolicy) async throws {
@@ -112,6 +127,7 @@ public enum ConnectionState: Equatable, Sendable {
         let payload = try TunnelPayload.make(lease: ready, privateKey: keys.privateKey, apiBase: session.api.base, routing: routing)
         try Task.checkCancellation()
         try await driver.start(payload)
+        try Task.checkCancellation()
         state = .verifying
         let end = Date().addingTimeInterval(35)
         var observedStart = false
@@ -119,7 +135,7 @@ public enum ConnectionState: Equatable, Sendable {
             try Task.checkCancellation()
             if driver.status != .down { observedStart = true }
             if driver.status == .up {
-                do { try await verify(ready); state = .connected(method); return }
+                do { try await verify(ready); try Task.checkCancellation(); state = .connected(method); return }
                 catch let error as ClientError where error.terminal { throw error }
                 catch { }
             }
@@ -208,31 +224,44 @@ public enum ConnectionState: Equatable, Sendable {
         do { try await cleanup(accountChange: accountChange); state = .disconnected }
         catch { state = .failed((error as? ClientError)?.code ?? "CLEANUP_UNCONFIRMED") }
         stopping = false
+        onChange?()
     }
     private func cleanup(accountChange: Bool = false) async throws {
         verifiedIP = nil
         let wasDown = localTunnelDown
         try await driver.stop()
+        onLocalStop?()
+        try Task.checkCancellation()
         // A phone with no VPN profile, operation or lease has nothing to revoke.
         // In particular, do not request an authenticated row before first login.
         if accountChange, wasDown, idleOnPhone { return }
         if accountChange, localTunnelDown, !(try await session.hasCredentials()) { return }
-        let current: Lease?
-        if let known = lease { current = known } else { current = try await row("current") }
+        var current = lease
+        if current == nil { current = try await row("current") }
+        if current == nil && createUnconfirmed && stopping {
+            // The server may still be committing the canceled create request.
+            try await Task.sleep(nanoseconds: 750_000_000)
+            current = try await row("current")
+        }
         createUnconfirmed = false
         guard let current else { return }
         let path = current.id.uuidString.lowercased()
         if current.status != .CLOSED {
             // Keep a newly discovered lease until cleanup is confirmed, even if DELETE times out.
             lease = current
-            _ = try await session.request("vpn/sessions/" + path, method: "DELETE")
-            let limit = Date().addingTimeInterval(35)
-            // Cleanup deliberately completes after connect cancellation.
+            if current.status != .REVOKING {
+                let response = try await session.request("vpn/sessions/" + path, method: "DELETE")
+                if let closed = try? WireJSON.decode(Lease.self, from: response),
+                   closed.id == current.id, closed.status == .CLOSED { lease = nil; return }
+            }
+            let limit = Date().addingTimeInterval(stopping ? disconnectPollWindow : 35)
             while Date() < limit {
-                if try await row(path)?.status == .CLOSED { lease = nil; return }
-                await withCheckedContinuation { continuation in
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 1) { continuation.resume() }
+                try Task.checkCancellation()
+                if let observed = try await row(path), observed.id == current.id {
+                    if observed.status == .CLOSED { lease = nil; return }
+                    lease = observed
                 }
+                try await Task.sleep(nanoseconds: 1_000_000_000)
             }
             throw ClientError("CLEANUP_UNCONFIRMED")
         }

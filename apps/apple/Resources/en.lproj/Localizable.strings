@@ -153,7 +153,11 @@
 "home" = "home";
 "invalid_email" = "enter a valid email.";
 "ios_back" = "Back";
+"ios_files" = "Files";
 "ios_legal" = "Service and licenses";
+"ios_photos" = "Photos";
+"ios_summary_note" = "The summary is added to your message. It contains no traffic logs or browsing history.";
+"ios_support_info" = "Only your message, reply address, selected images and optional technical summary will be sent to PrettyLisaVPN support.";
 "legal_documents" = "documents";
 "legal_intro" = "current terms on the PrettyLisaVPN website";
 "legal_open_failed" = "unable to open the browser. please try again.";

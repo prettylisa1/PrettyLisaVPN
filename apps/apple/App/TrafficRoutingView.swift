@@ -28,6 +28,9 @@ struct TrafficRoutingView: View {
             }
             #endif
         }.disabled(model.busy || model.deviceLimited)
+            #if os(iOS)
+            .task(id: model.profile?.id) { await model.seedTrafficIfNeeded() }
+            #endif
             .sheet(isPresented: $editing) {
                 TrafficEditor(model: model, draft: model.traffic)
                     #if os(iOS)
@@ -67,7 +70,14 @@ struct AutomaticRouteSettingView: View {
 
 private struct TrafficEditor: View {
     @ObservedObject var model: AppModel
-    @State var draft: TrafficSelection
+    @State private var draft: TrafficSelection
+    @State private var saved: TrafficList
+
+    init(model: AppModel, draft: TrafficSelection) {
+        self.model = model
+        _draft = State(initialValue: draft)
+        _saved = State(initialValue: draft.mode == .exclude ? draft.exclude : draft.include)
+    }
     @State private var catalog: [TrafficService] = []
     @Environment(\.locale) private var locale
     @State private var query = ""
@@ -107,7 +117,7 @@ private struct TrafficEditor: View {
 
     #if os(iOS)
     private var choices: some View {
-        let groups = PhoneServices.groups(catalog, selection: list, mode: draft.mode, locale: locale)
+        let groups = PhoneServices.groups(catalog, selection: saved, mode: draft.mode, locale: locale)
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let titles = [L("traffic_selected"), L("traffic_top"), L("traffic_all_services")]
         return ForEach(groups.indices, id: \.self) { i in
@@ -170,7 +180,7 @@ private struct TrafficEditor: View {
                 Button(L("ui_close")) { dismiss() }
                 Spacer()
                 Button(L("traffic_save")) {
-                    do { _ = try draft.policy(); model.saveTraffic(draft); dismiss() }
+                    do { _ = try draft.policy(); model.saveTraffic(draft, editedServices: true); dismiss() }
                     catch { invalid = true }
                 }.buttonStyle(.borderedProminent)
                     #if os(iOS)

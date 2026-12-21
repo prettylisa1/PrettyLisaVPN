@@ -16,7 +16,7 @@ Backend 1.10.0 → 1.10.1, Android 1.4.0 → 1.4.1 (94), iOS 0.13.0 → 0.13.1.
 ### Коды в личном кабинете · тестовый контур
 
 Backend 1.9.6 → 1.10.0 (0068), Android 1.3.8 → 1.4.0 (93), Android TV 0.3.4 → 0.4.0 (11),
-Windows 1.3.5 → 1.4.0, Chrome 1.5.5 → 1.6.0, iOS 0.12.3 → 0.13.0, сайт 1.3.0 → 1.4.0.
+Windows 1.3.5 → 1.4.0, Chrome 1.5.5 → 1.6.0, iOS 0.12.4 → 0.13.0, сайт 1.3.0 → 1.4.0.
 Промокоды открывают пересчитанное предложение, сертификаты продлевают Premium без оплаты.
 macOS остаётся 0.11.4. [Условия и проверка](docs/gift-codes.md).
 
@@ -36,6 +36,12 @@ macOS остаётся 0.11.4. [Условия и проверка](docs/gift-co
 - Backend 1.9.4 to 1.9.5: exclude nodes from new VPN admissions after three target-side control failures, until a later verified data-path check confirms recovery. Existing tunnels, API contract and database schema are unchanged.
 - The client VPN worker reports the count and oldest age of sessions awaiting confirmed cleanup for at least one minute. Neither a timeout nor a failed command is proof that a grant was removed.
 - Android 1.3.8 (92) and Android TV 0.3.4 (10): retry transient cleanup failures without starting another tunnel until the previous session is confirmed closed.
+
+### iOS 0.12.3 → 0.12.4
+
+- Наборы сервисов по умолчанию совпадают с Android. При правке сервисов и способов подключения строки сохраняют позиции до сохранения.
+- В разделе о приложении добавлены документы, обновлены форма поддержки и подтверждение входа на ТВ.
+- Быстрая отмена подключения больше не запускает два параллельных пути очистки. При перезапуске iOS проверяет локальный туннель до загрузки профиля и возобновляет незавершённое отключение.
 
 ### iOS 0.12.2 → 0.12.3
 

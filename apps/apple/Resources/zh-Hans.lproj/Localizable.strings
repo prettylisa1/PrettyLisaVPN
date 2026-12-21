@@ -148,7 +148,11 @@
 "home" = "首页";
 "invalid_email" = "请输入有效邮箱。";
 "ios_back" = "返回";
+"ios_files" = "文件";
 "ios_legal" = "服务与许可";
+"ios_photos" = "照片";
+"ios_summary_note" = "摘要将添加到消息中，不包含流量日志或浏览历史。";
+"ios_support_info" = "PrettyLisaVPN 支持团队只会收到你的消息、回复邮箱、所选图片和可选的技术摘要。";
 "legal_documents" = "文档";
 "legal_intro" = "PrettyLisaVPN 网站上的现行条款";
 "legal_open_failed" = "无法打开浏览器，请重试。";

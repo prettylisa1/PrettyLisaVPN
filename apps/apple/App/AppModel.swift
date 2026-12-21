@@ -36,6 +36,9 @@ import PrettyLisaCore
     @Published private(set) var signingOut = false
     private let accountPool = PhoneAccountPool()
     private var lastTunnelDown = true
+    @Published private(set) var stopPending = UserDefaults.standard.bool(forKey: "vpn:stopPending") {
+        didSet { UserDefaults.standard.set(stopPending, forKey: "vpn:stopPending") }
+    }
     @Published private(set) var resend: PhoneResend?
     @Published var logoutRecovery = false
     @Published var homeUnavailable = false
@@ -109,6 +112,10 @@ import PrettyLisaCore
         fixtures = false; simulation = false
         #endif
         if let saved = UserDefaults.standard.stringArray(forKey: "methods"), !saved.isEmpty, saved.allSatisfy(Methods.all.contains) { methods = saved }
+        #if os(iOS)
+        vpn.disconnectPollWindow = 6
+        vpn.onLocalStop = { [weak self] in self?.accountPool.reset() }
+        #endif
         vpn.onChange = { [weak self] in
             #if os(iOS)
             if let self, self.lastTunnelDown != self.vpn.localTunnelDown {
@@ -138,7 +145,11 @@ import PrettyLisaCore
         guard profile != nil, !deviceLimited, !Task.isCancelled else { return }
         #if os(iOS)
         guard !signingOut, !needsSignIn else { return }
-        await vpn.reconcile(skipIdlePhone: true)
+        if stopPending {
+            if !vpn.busy { await disconnect() }
+        } else {
+            await vpn.reconcile(skipIdlePhone: true)
+        }
         #else
         await vpn.reconcile()
         #endif
@@ -182,8 +193,11 @@ import PrettyLisaCore
         #endif
         do {
             #if os(iOS)
-            Task { await loadVersion() }
             hasLocalSession = try await session.hasCredentials()
+            #if !targetEnvironment(simulator)
+            try await vpn.inspectPhoneTunnel(stopRequested: stopPending)
+            #endif
+            Task { await loadVersion() }
             if hasLocalSession {
                 try await refresh()
                 Task { await reconcileIfAllowed() }
@@ -243,6 +257,9 @@ import PrettyLisaCore
         // Publish the profile after locations so optional inbox and preference
         // requests cannot take the session gate ahead of the country picker.
         guard !signingOut else { throw CancellationError() }
+        if profile?.id != current.id {
+            traffic = try PhoneTrafficStore(owner: current.id).load(restoring: restoring)
+        }
         #else
         profile = current
         #endif
@@ -405,8 +422,15 @@ import PrettyLisaCore
             let next = try rules.resolve(local, catalog: catalog)
             guard profile?.id == owner, traffic == local, methods == order, connection == .disconnected,
                   !deviceLimited, !Task.isCancelled else { return }
+            #if os(iOS)
+            var synced = next
+            synced.phoneServicesSaved = true
+            try PhoneTrafficStore(owner: owner).save(synced)
+            traffic = synced
+            #else
             UserDefaults.standard.set(try JSONEncoder().encode(next), forKey: "traffic:v1")
             traffic = next
+            #endif
             saveMethods(rules.methods.isEmpty ? Methods.all : rules.methods)
         } catch { /* Retry after the next foreground heartbeat. */ }
     }
@@ -419,6 +443,9 @@ import PrettyLisaCore
     }
     func connect() {
         guard !deviceLimited else { return }
+        #if os(iOS)
+        guard !stopPending || fixtures else { error = "CLEANUP_UNCONFIRMED"; return }
+        #endif
         if simulation {
             controller.connect(country: country, methods: methods)
             return
@@ -432,17 +459,75 @@ import PrettyLisaCore
         #endif
     }
     func disconnect() async {
+        #if os(iOS)
+        if !fixtures && !simulation { stopPending = true }
+        #endif
         await controller.disconnect()
+        #if os(iOS)
+        if !fixtures && !simulation && connection == .disconnected { stopPending = false }
+        #endif
     }
-    func saveTraffic(_ selection: TrafficSelection) {
+
+    #if os(iOS)
+    func retryPhoneRestore(disconnectFirst: Bool) {
         perform {
+            if disconnectFirst { await self.disconnect() }
+            if self.backendVersion == nil { Task { await self.loadVersion() } }
+            self.accountPool.reset()
+            try await self.refresh()
+            Task { await self.reconcileIfAllowed() }
+        }
+    }
+
+    func seedTrafficIfNeeded() async {
+        guard let owner = profile?.id, !deviceLimited, !fixtures, traffic.needsPhoneDefaults,
+              traffic.mode == .all || connection == .disconnected else { return }
+        let original = traffic
+        do {
+            let seeded = try original.seededForPhone(from: await trafficCatalog())
+            guard !Task.isCancelled, profile?.id == owner, !signingOut, !busy, traffic == original,
+                  original.mode == .all || (connection == .disconnected && !vpn.busy) else { return }
+            try PhoneTrafficStore(owner: owner).save(seeded)
+            traffic = seeded
+        } catch { /* Retry on the next visit or when a selective mode is chosen. */ }
+    }
+    #endif
+
+    func saveTraffic(_ draft: TrafficSelection, editedServices: Bool = false) {
+        let owner = profile?.id
+        perform {
+            #if os(iOS)
+            var selection = draft
+            if editedServices { selection.phoneServicesSaved = true }
+            if selection.needsPhoneDefaults && selection.mode != .all && !self.fixtures {
+                selection = try await selection.seededForPhone(from: self.trafficCatalog())
+            }
+            #else
+            let selection = draft
+            #endif
             _ = try selection.policy()
             // Fixture accounts cannot start a real tunnel or authenticate cleanup.
             // Simulator lifecycle tests still exercise their injected controller.
+            #if os(iOS)
+            if self.simulation || (!self.fixtures && (!self.vpn.canForgetPhoneSession || self.stopPending)) {
+                await self.disconnect()
+            } else if !self.fixtures {
+                self.vpn.resetPhoneAccount()
+            }
+            #else
             if !self.fixtures || self.simulation { await self.disconnect() }
+            #endif
             guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") }
-            let data = try JSONEncoder().encode(selection)
-            UserDefaults.standard.set(data, forKey: "traffic:v1")
+            guard let owner, self.profile?.id == owner else { throw CancellationError() }
+            #if os(iOS)
+            if self.fixtures {
+                UserDefaults.standard.set(try JSONEncoder().encode(selection), forKey: "traffic:v1")
+            } else {
+                try PhoneTrafficStore(owner: owner).save(selection)
+            }
+            #else
+            UserDefaults.standard.set(try JSONEncoder().encode(selection), forKey: "traffic:v1")
+            #endif
             self.traffic = selection
         }
     }
@@ -507,7 +592,9 @@ import PrettyLisaCore
         supportRequest = nil; supportImages = []; supportReceipt = nil; supportFrozen = false
         #if os(iOS)
         vpn.resetPhoneAccount()
+        stopPending = false
         country = "AUTO"
+        traffic = TrafficSelection()
         homeUnavailable = false; logoutRecovery = false; resend = nil
         #endif
         otpSent = false; needsSignIn = false; hasLocalSession = false; page = .home
@@ -578,6 +665,7 @@ import PrettyLisaCore
             try await self.sendSavedSupport()
         }
     }
+    var supportID: UUID? { supportReceipt?.request_id ?? supportRequest?.request_id }
     private var supportKey: String { "support-" + (profile?.id.uuidString ?? "signed-out") }
     private struct SupportJournal: Codable { let report: SupportReport; let images: [SupportImage] }
     func recoverSupport() async {
@@ -588,12 +676,14 @@ import PrettyLisaCore
                 supportRequest = saved.report; supportImages = saved.images; supportFrozen = true
             }
             try await supportStatus()
-        } catch { self.error = (error as? ClientError)?.code ?? "NETWORK_UNCERTAIN" }
+        } catch is CancellationError { return }
+        catch { self.error = (error as? ClientError)?.code ?? "NETWORK_UNCERTAIN" }
     }
     private func sendSavedSupport() async throws {
         guard let request = supportRequest else { return }
         let body = try request.multipart(images: supportImages)
         let receipt = try WireJSON.decode(SupportReceipt.self, from: await session.request("support/requests", method: "POST", body: body.body, headers: ["Content-Type": body.contentType]))
+        guard supportRequest?.request_id == request.request_id else { throw CancellationError() }
         try acceptSupport(receipt, expectedID: request.request_id)
     }
     private func acceptSupport(_ receipt: SupportReceipt, expectedID: UUID) throws {
@@ -604,14 +694,25 @@ import PrettyLisaCore
         supportReceipt = receipt; supportFrozen = true; supportImages = []; supportRequest = nil
     }
     func supportStatus() async throws {
-        if supportReceipt == nil, let data = try vault.data(supportKey + "-receipt") { supportReceipt = try WireJSON.decode(SupportReceipt.self, from: data) }
+        if supportReceipt == nil, let data = try vault.data(supportKey + "-receipt") {
+            supportReceipt = try WireJSON.decode(SupportReceipt.self, from: data)
+            supportFrozen = true
+        }
         guard let id = supportRequest?.request_id ?? supportReceipt?.request_id else { return }
         do {
             let receipt = try WireJSON.decode(SupportReceipt.self, from: await session.request("support/requests/" + id.uuidString.lowercased()))
+            guard supportID == id else { throw CancellationError() }
             try acceptSupport(receipt, expectedID: id)
         } catch let error as ClientError where error.code == "SUPPORT_NOT_FOUND" {
-            if supportRequest != nil { try await sendSavedSupport() } else { throw error }
+            guard supportRequest?.request_id == id else { throw error }
+            #if !os(iOS)
+            try await sendSavedSupport()
+            #endif
         }
+    }
+    func retrySupport() {
+        guard supportRequest != nil, !fixtures else { return }
+        perform { try await self.sendSavedSupport() }
     }
     func newSupport() {
         guard supportReceipt != nil else { return }

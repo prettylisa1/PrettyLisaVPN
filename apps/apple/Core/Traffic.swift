@@ -25,6 +25,8 @@ public struct RoutingPolicy: Codable, Equatable, Sendable {
     public init() {}
 }
 public struct TrafficSelection: Codable, Equatable, Sendable {
+    // Older selections lack this flag. Explicitly clearing a list must survive restart.
+    public var phoneServicesSaved: Bool?
     public var mode: TrafficMode = .all
     public var include = TrafficList()
     public var exclude = TrafficList()
