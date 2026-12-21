@@ -160,7 +160,7 @@ struct IOSRootView<Banners: View>: View {
                 } else {
                     IOSDevicesView(model: model) { editing = $0 }
                 }
-            case .subscription: SubscriptionView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
+            case .subscription: PhoneSubscription(model: model)
             case .messages: MessagesView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
             case .support: SupportView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
             }
@@ -223,7 +223,7 @@ struct IOSRootView<Banners: View>: View {
     }
 }
 
-private struct PhonePage<Content: View>: View {
+struct PhonePage<Content: View>: View {
     var title: String? = nil
     @ViewBuilder var content: () -> Content
     var body: some View {
@@ -401,7 +401,7 @@ private struct IOSLoginView: View {
 private struct IOSHomeView: View {
     @ObservedObject var model: AppModel
     @Environment(\.locale) private var locale
-    @State private var policy = false
+    @State private var choosingCountry = false
     private var canStart: Bool {
         switch model.connection {
         case .disconnected: return true
@@ -436,22 +436,14 @@ private struct IOSHomeView: View {
                     Button(L("ui_retry")) { Task { await model.loadPage() } }
                         .buttonStyle(.bordered).disabled(model.busy)
                 }
-                Menu {
-                    Picker(L("dash_where"), selection: $model.country) {
-                        Text("🌐 " + L("ui_autopilot")).tag("AUTO")
-                        ForEach(model.countries?.countries ?? []) { country in
-                            Text(flag(country.country_code) + " " + countryName(country.country_code))
-                                .tag(country.country_code).disabled(!country.available)
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Text(model.country == "AUTO" ? "🌐 " + L("ui_autopilot") : flag(model.country) + " " + countryName(model.country))
-                        Spacer(); Image(systemName: "chevron.down").font(.caption)
-                    }.padding(.horizontal, 22).frame(minHeight: 44)
+                Button { choosingCountry = true } label: {
+                    HStack(spacing: 8) {
+                        location(model.countries?.countries.first { $0.country_code == model.country })
+                        Image(systemName: "chevron.down").font(.caption)
+                    }.padding(.horizontal, 18).frame(minHeight: 44)
                         .foregroundStyle(PhoneStyle.purple)
                         .overlay(Capsule().stroke(PhoneStyle.purple.opacity(0.4), lineWidth: 1.2))
-                }.disabled(!canStart || model.countries == nil).accessibilityIdentifier("country-picker")
+                }.buttonStyle(.plain).disabled(!canStart || model.countries == nil).accessibilityIdentifier("country-picker")
                 if model.countries?.autopilot.available == false { Text(L("dash_no_countries")).font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary) }
                 Button(L(canStart ? "dash_connect" : "vpn_disconnect")) {
                     if canStart { model.connect() } else { Task { await model.disconnect() } }
@@ -476,21 +468,72 @@ private struct IOSHomeView: View {
             }
             PhoneCard {
                 TrafficRoutingView(model: model)
-                Button { policy = true } label: { Label(L("apple_network_policy"), systemImage: "info.circle") }
-                    .accessibilityIdentifier("routing-policy")
             }
             if !model.messages.isEmpty {
                 Button(L("ui_account_messages") + " (\(model.messages.count))") { model.page = .messages }
                     .buttonStyle(PhoneActionStyle())
             }
         }.refreshable { await model.loadPage() }
-            .sheet(isPresented: $policy) {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(L("apple_network_policy")).font(.title2.bold())
-                    Text(L("apple_full_tunnel"))
-                    Button(L("ui_close")) { policy = false }.buttonStyle(PhoneActionStyle())
-                }.padding(24).presentationDetents([.medium, .large])
-            }
+            .sheet(isPresented: $choosingCountry) { countrySheet }
+    }
+
+    private var countrySheet: some View {
+        let countries = model.countries?.countries ?? []
+        let top = countries.sorted { $0.quality > $1.quality }.prefix(3)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(L("dash_where")).font(PhoneStyle.font(20, .bold))
+                    Spacer()
+                    Button(L("ui_close")) { choosingCountry = false }.foregroundStyle(PhoneStyle.purple)
+                }
+                countryOption(nil)
+                Divider()
+                if !top.isEmpty {
+                    Text(L("dash_top")).font(PhoneStyle.font(13)).foregroundStyle(PhoneStyle.secondary)
+                    ForEach(top) { countryOption($0) }
+                    Divider()
+                }
+                Text(L("dash_all_countries")).font(PhoneStyle.font(13)).foregroundStyle(PhoneStyle.secondary)
+                ForEach(countries) { countryOption($0) }
+                if countries.isEmpty { Text(L("dash_no_countries")) }
+            }.padding(20)
+        }.foregroundStyle(PhoneStyle.ink).environment(\.colorScheme, .light)
+            .presentationBackground(PhoneStyle.card).presentationDragIndicator(.visible)
+    }
+    private func countryOption(_ country: Country?) -> some View {
+        let code = country?.country_code ?? "AUTO"
+        return Button {
+            model.country = code
+            choosingCountry = false
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").foregroundStyle(PhoneStyle.purple).opacity(model.country == code ? 1 : 0)
+                location(country)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(country?.available == false || !canStart)
+            .opacity(country?.available == false ? 0.55 : 1)
+            .accessibilityAddTraits(model.country == code ? .isSelected : [])
+    }
+    @ViewBuilder private func location(_ country: Country?) -> some View {
+        Text(country.map { flag($0.country_code) } ?? "🌐")
+        Text(country.map { countryName($0.country_code) } ?? L("ui_autopilot"))
+            .font(PhoneStyle.font(15)).multilineTextAlignment(.leading)
+        Spacer(minLength: 0)
+        if let country {
+            HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(1..<4) { level in
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(level <= country.signalBars ? PhoneStyle.purple : Color.gray.opacity(0.3))
+                            .frame(width: 5, height: CGFloat(5 + 4 * level))
+                    }
+                }
+                Text(String(country.quality)).font(PhoneStyle.font(14, .semibold)).monospacedDigit()
+            }.foregroundStyle(PhoneStyle.purple).fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(String(format: L("location_quality"), String(country.quality)))
+        }
     }
     @ViewBuilder private var accountDetails: some View {
         field("dash_plan", plan)
@@ -514,12 +557,15 @@ struct IOSDevicesView: View {
     var manage: (Device) -> Void = { _ in }
     @State private var revoke: Device?
     var body: some View {
-        PhonePage(title: L("ui_devices")) {
-            if !model.deviceLimited && !model.fixtures {
-                TVScanner(model: model).buttonStyle(PhoneActionStyle())
+        PhonePage {
+            if !model.deviceLimited {
+                TVScanner(model: model)
+            } else {
+                Text(L("ui_devices")).font(PhoneStyle.font(29, .bold)).foregroundStyle(PhoneStyle.card)
             }
-            if model.devices.isEmpty { Text(L("ui_no_devices_to_display")).foregroundStyle(PhoneStyle.card) }
-            ForEach(model.devices) { device in
+            let visible = model.devices.filter(\.visibleOnPhone)
+            if visible.isEmpty { Text(L("ui_no_devices_to_display")).foregroundStyle(PhoneStyle.card) }
+            ForEach(visible) { device in
                 PhoneCard {
                     let canEdit = device.status == "ACTIVE" && !model.deviceLimited && !model.fixtures
                     let details = VStack(alignment: .leading, spacing: 8) {
@@ -537,7 +583,7 @@ struct IOSDevicesView: View {
                             Text(L("ui_current_device")).font(PhoneStyle.font(17, .bold)).padding(.horizontal, 14).padding(.vertical, 8)
                                 .background(PhoneStyle.lilac, in: RoundedRectangle(cornerRadius: 10))
                         }
-                        Text(L(device.status == "PENDING" ? "device_pending" : device.status == "ACTIVE" ? "ui_active" : "ui_revoked"))
+                        Text(L(device.status == "PENDING" ? "device_pending" : "ui_active"))
                             .font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("id").foregroundStyle(PhoneStyle.secondary)
@@ -551,10 +597,8 @@ struct IOSDevicesView: View {
                     } else {
                         details
                     }
-                    if device.status == "ACTIVE" || device.status == "PENDING" {
-                        Button(L("ui_revoke_access_26")) { revoke = device }.buttonStyle(PhoneActionStyle())
-                            .disabled(model.busy || model.fixtures).accessibilityIdentifier("device-revoke")
-                    }
+                    Button(L("ui_revoke_access_26")) { revoke = device }.buttonStyle(PhoneActionStyle())
+                        .disabled(model.busy || model.fixtures).accessibilityIdentifier("device-revoke")
                 }
             }
         }.refreshable { await model.loadPage() }
@@ -571,6 +615,7 @@ struct IOSDevicesView: View {
 }
 
 private struct IOSAboutView: View {
+    @State private var question = faqEntries[0]
     @ObservedObject var model: AppModel
     var body: some View {
         PhonePage(title: L("about")) {
@@ -580,14 +625,22 @@ private struct IOSAboutView: View {
             }.foregroundStyle(PhoneStyle.card)
             PhoneCard {
                 Text("faq").font(PhoneStyle.font(18, .bold))
-                ForEach(faqEntries) { entry in
-                    DisclosureGroup {
-                        FAQAnswer(entry: entry) { model.page = .support }
-                            .padding(.vertical, 16)
-                    } label: {
-                        Text(L("faq_\(entry.id)_q")).font(PhoneStyle.font(16, .bold)).foregroundStyle(PhoneStyle.purple)
-                    }.accessibilityIdentifier("faq-\(entry.id)")
-                }
+                Menu {
+                    ForEach(faqEntries) { entry in
+                        Button(L("faq_\(entry.id)_q")) { question = entry }
+                            .accessibilityIdentifier("faq-\(entry.id)")
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(L("faq_\(question.id)_q")).multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.down").font(.caption)
+                    }.font(PhoneStyle.font(16, .medium)).foregroundStyle(PhoneStyle.ink)
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(PhoneStyle.purple, lineWidth: 2))
+                }.accessibilityIdentifier("faq-select")
+                FAQAnswer(entry: question) { model.page = .support }
+                    .font(PhoneStyle.font(15)).frame(maxWidth: .infinity, alignment: .leading).id(question.id)
             }
             PhoneCard {
                 Text(L("about_support_title")).font(PhoneStyle.font(18, .bold))

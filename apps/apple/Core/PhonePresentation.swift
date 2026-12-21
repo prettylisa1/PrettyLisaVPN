@@ -45,3 +45,36 @@ public enum PhonePlan {
         }
     }
 }
+
+extension Device {
+    public var visibleOnPhone: Bool { status == "ACTIVE" || status == "PENDING" }
+}
+
+extension Country {
+    public var signalBars: Int { quality > 66 ? 3 : quality > 33 ? 2 : quality > 0 ? 1 : 0 }
+}
+
+extension TrafficService {
+    public var phoneIcon: String {
+        let fallback = name.lowercased().replacingOccurrences(of: " ", with: "-")
+        return icon ?? slug ?? fallback
+    }
+}
+
+public enum PhoneServices {
+    public static func groups(_ catalog: [TrafficService], selection: TrafficList,
+                              mode: TrafficMode, locale: Locale) -> [[TrafficService]] {
+        var seen = Set<String>()
+        let all = (catalog + selection.services).filter { seen.insert($0.id).inserted }.sorted {
+            let order = $0.name.compare($1.name, options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        let category = mode == .exclude && locale.language.languageCode?.identifier == "ru" ? "whitelist" : "popular"
+        let top = all.filter { ($0.category ?? "popular") == category }
+            .sorted { ($0.popularity_rank ?? 1001) < ($1.popularity_rank ?? 1001) }.prefix(10)
+        let selected = Set(selection.services.map(\.id))
+        let popular = Set(top.map(\.id))
+        return [all.filter { selected.contains($0.id) }, top.filter { !selected.contains($0.id) },
+                all.filter { !selected.contains($0.id) && !popular.contains($0.id) }]
+    }
+}
