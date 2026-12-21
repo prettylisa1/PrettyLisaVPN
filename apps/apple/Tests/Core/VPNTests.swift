@@ -54,6 +54,40 @@ actor VPNTransport: HTTPTransport {
     }
 }
 final class VPNTests: XCTestCase {
+    @MainActor func testDisconnectDuringStartupStopsAndRevokesOnlyOnce() async throws {
+        let http = VPNTransport(), driver = TestDriver()
+        driver.deferStart = true
+        let session = Session(api: try API(base: URL(string: "https://api.example.com")!, transport: http),
+                              store: MemoryCredentials(Credentials(tokens: tokens())))
+        let vpn = VPNCoordinator(session: session, driver: driver, keyPair: { (testKey, testKey) })
+        vpn.connect(country: "DE", methods: ["wireguard"])
+        for _ in 0..<100 {
+            if driver.starts > 0 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(driver.starts, 1)
+        let before = driver.stops
+        await vpn.disconnect()
+        let deletes = await http.deletes
+        XCTAssertEqual(deletes, 1)
+        XCTAssertEqual(driver.stops, before + 1)
+        XCTAssertEqual(vpn.state, .disconnected)
+        XCTAssertFalse(vpn.busy)
+    }
+
+    @MainActor func testRestoredStopPrecedesNetworkAndHealthyTunnelIsPreserved() async throws {
+        let http = VPNTransport(), driver = TestDriver()
+        driver.status = .up
+        let session = Session(api: try API(base: URL(string: "https://api.example.com")!, transport: http),
+                              store: MemoryCredentials())
+        let vpn = VPNCoordinator(session: session, driver: driver, keyPair: { (testKey, testKey) })
+        try await vpn.inspectPhoneTunnel(stopRequested: false)
+        XCTAssertFalse(vpn.localTunnelDown)
+        try await vpn.inspectPhoneTunnel(stopRequested: true)
+        XCTAssertTrue(vpn.localTunnelDown)
+        XCTAssertEqual(driver.stops, 1)
+    }
+
     @MainActor func testOSStatusMayRemainDownAfterAcceptingStartRequest() async throws {
         let http = VPNTransport(), driver = TestDriver(); driver.deferStart = true
         let session = Session(api: try API(base: URL(string: "https://api.example.com")!, transport: http), store: MemoryCredentials(Credentials(tokens: tokens())))

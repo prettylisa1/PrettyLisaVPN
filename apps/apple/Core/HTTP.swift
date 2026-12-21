@@ -8,6 +8,16 @@ public protocol HTTPTransport: Sendable {
 }
 
 public final class SecureHTTPTransport: NSObject, HTTPTransport, URLSessionTaskDelegate, @unchecked Sendable {
+    #if os(iOS)
+    public static let supportProgress = Notification.Name("PrettyLisaVPN.supportUpload")
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                           totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard task.originalRequest?.url?.path == "/support/requests", totalBytesExpectedToSend > 0 else { return }
+        NotificationCenter.default.post(name: Self.supportProgress, object: nil,
+                                        userInfo: ["percent": Int(totalBytesSent * 100 / totalBytesExpectedToSend)])
+    }
+    #endif
+
     public func urlSession(_ session: URLSession, task: URLSessionTask,
                            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                            completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }

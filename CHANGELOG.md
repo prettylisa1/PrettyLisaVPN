@@ -23,6 +23,12 @@
 - The client VPN worker reports the count and oldest age of sessions awaiting confirmed cleanup for at least one minute. Neither a timeout nor a failed command is proof that a grant was removed.
 - Android 1.3.8 (92) and Android TV 0.3.4 (10): retry transient cleanup failures without starting another tunnel until the previous session is confirmed closed.
 
+### iOS 0.12.3 → 0.12.4
+
+- Наборы сервисов по умолчанию совпадают с Android. При правке сервисов и способов подключения строки сохраняют позиции до сохранения.
+- В разделе о приложении добавлены документы, обновлены форма поддержки и подтверждение входа на ТВ.
+- Быстрая отмена подключения больше не запускает два параллельных пути очистки. При перезапуске iOS проверяет локальный туннель до загрузки профиля и возобновляет незавершённое отключение.
+
 ### iOS 0.12.2 → 0.12.3
 
 - На главной показаны рейтинги стран и режим «что защищаем». Выбор сервисов получил поиск, группы, цветные значки и контрастную панель.

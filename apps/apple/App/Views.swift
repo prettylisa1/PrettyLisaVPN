@@ -442,6 +442,44 @@ struct SupportView: View {
     }
 }
 
+#if os(iOS)
+private struct PhoneMethods: View {
+    @ObservedObject var model: AppModel
+    @State private var draft: PhoneMethodDraft
+
+    init(model: AppModel) {
+        self.model = model
+        _draft = State(initialValue: PhoneMethodDraft(saved: model.methods))
+    }
+
+    var body: some View {
+        Section(L("apple_methods")) {
+            HStack {
+                Text(L("apple_methods_detail")).font(.footnote).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button { draft.randomize() } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                }.buttonStyle(.borderless).accessibilityLabel(L("randomize_methods"))
+                    .accessibilityValue(draft.selected.map(Methods.label).joined(separator: ", "))
+                    .accessibilityIdentifier("randomize-methods")
+            }
+            Button(L("traffic_save")) {
+                model.saveMethods(draft.selected)
+                draft = PhoneMethodDraft(saved: model.methods)
+            }.buttonStyle(PhoneActionStyle()).disabled(draft.selected == model.methods)
+                .accessibilityIdentifier("save-methods")
+            ForEach(draft.order, id: \.self) { method in
+                Toggle(Methods.label(method), isOn: Binding(
+                    get: { draft.selected.contains(method) },
+                    set: { draft.set(method, enabled: $0) }
+                )).accessibilityIdentifier("method-" + method)
+            }
+        }.disabled(model.connection != .disconnected || model.busy || model.deviceLimited)
+            .onChange(of: model.methods) { _, saved in draft = PhoneMethodDraft(saved: saved) }
+    }
+}
+#endif
+
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @AppStorage("theme") private var theme = "system"
@@ -463,6 +501,9 @@ struct SettingsView: View {
             Section(L("advanced_settings")) {
                 AutomaticRouteSettingView(model: model)
             }
+            #if os(iOS)
+            PhoneMethods(model: model)
+            #else
             Section(L("apple_methods")) {
                 HStack {
                     Text(L("apple_methods_detail")).font(.footnote).foregroundStyle(.secondary)
@@ -485,6 +526,7 @@ struct SettingsView: View {
                     })).accessibilityIdentifier("method-" + method)
                 }
             }.disabled(model.connection != .disconnected)
+            #endif
             #if DEBUG && targetEnvironment(simulator)
             if model.simulation {
                 Section(L("apple_simulation")) {

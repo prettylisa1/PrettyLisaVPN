@@ -45,6 +45,8 @@ struct IOSRootView<Banners: View>: View {
     @ViewBuilder var banners: () -> Banners
     @AppStorage("language") private var language = "system"
     @State private var advanced = false
+    @State private var supportDirty = false
+    @State private var discardSupport = false
     @State private var editing: Device?
     private var signedIn: Bool { model.profile != nil && !model.needsSignIn }
     private var nested: Bool { advanced || ![.home, .settings, .about].contains(model.page) }
@@ -90,7 +92,7 @@ struct IOSRootView<Banners: View>: View {
         } message: {
             Text(L("error_0") + "\n\n" + L("ui_this_removes_local_credentials_and_opens_sign_in_it_does_not_conf"))
         }
-        .onChange(of: model.page) { _, _ in advanced = false; editing = nil }
+        .onChange(of: model.page) { _, _ in advanced = false; editing = nil; supportDirty = false }
         .onChange(of: signedIn) { _, _ in editing = nil }
         .onChange(of: model.deviceLimited) { _, _ in editing = nil }
     }
@@ -137,11 +139,17 @@ struct IOSRootView<Banners: View>: View {
     private var backButton: some View {
         HStack {
             Button {
-                if editing != nil { editing = nil }
+                if model.page == .support && supportDirty && !model.supportFrozen { discardSupport = true }
+                else if editing != nil { editing = nil }
                 else if advanced { advanced = false }
                 else { model.page = selectedTab }
             } label: { Image(systemName: "arrow.left").font(.title2).frame(width: 44, height: 44) }
+                .disabled(model.page == .support && model.busy)
                 .accessibilityLabel(L("ios_back")).accessibilityIdentifier("nav-back")
+                .alert(L("ui_discard_draft"), isPresented: $discardSupport) {
+                    Button(L("ui_cancel"), role: .cancel) {}
+                    Button(L("ui_discard"), role: .destructive) { model.page = .about }
+                }
             Spacer()
         }.foregroundStyle(PhoneStyle.card).padding(.horizontal, 12).padding(.top, 8)
     }
@@ -153,7 +161,7 @@ struct IOSRootView<Banners: View>: View {
             switch model.page {
             case .home: IOSHomeView(model: model)
             case .settings: settings
-            case .about: IOSAboutView(model: model)
+            case .about: IOSAboutView(model: model, documentLanguage: selectedLanguage.code)
             case .devices:
                 if let editing {
                     RemoteEditor(model: model, device: editing).id(editing.id)
@@ -162,7 +170,7 @@ struct IOSRootView<Banners: View>: View {
                 }
             case .subscription: PhoneSubscription(model: model)
             case .messages: MessagesView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
-            case .support: SupportView(model: model).scrollContentBackground(.hidden).background(PhoneStyle.card)
+            case .support: PhoneSupport(model: model, dirty: $supportDirty)
             }
         }
     }
@@ -258,16 +266,26 @@ private struct IOSLoginView: View {
                             Image(systemName: "arrow.left").font(.title2).frame(width: 48, height: 48)
                         }.accessibilityLabel(label("ios_back")).disabled(model.busy)
                     }
+                    if model.hasLocalSession && !model.needsSignIn && !model.vpn.localTunnelDown {
+                        Button(label("vpn_disconnect")) { model.retryPhoneRestore(disconnectFirst: true) }
+                            .buttonStyle(PhoneActionStyle()).disabled(model.busy)
+                            .accessibilityIdentifier("login-disconnect")
+                    }
                     Text(label(model.otpSent ? "ui_enter_the_code" : "ui_sign_in_by_email"))
                         .font(PhoneStyle.font(28, .semibold, relativeTo: .largeTitle))
                         .accessibilityIdentifier("login-heading")
                     form
                     if model.hasLocalSession && model.error != nil && !model.otpSent {
+                        if !model.needsSignIn {
+                            Button(label("ui_retry")) { model.retryPhoneRestore(disconnectFirst: false) }
+                                .buttonStyle(PhoneActionStyle()).disabled(model.busy)
+                        }
                         Button(label("ui_sign_in_again")) { forget = true }
                             .accessibilityIdentifier("session-recovery")
                     }
-                    if !model.vpn.localTunnelDown {
+                    if !model.vpn.localTunnelDown && (!model.hasLocalSession || model.needsSignIn) {
                         Button(label("vpn_disconnect")) { Task { await model.disconnect() } }
+                            .buttonStyle(PhoneActionStyle()).disabled(model.busy)
                             .accessibilityIdentifier("login-disconnect")
                     }
                     Spacer(minLength: 0)
@@ -375,9 +393,7 @@ private struct IOSLoginView: View {
     }
 
     private var documents: some View {
-        let locale = documentLanguage == "zh-Hans" ? "zh" : documentLanguage
-        let prefix = locale == "ru" ? "" : "/" + locale
-        let site = URL(string: "https://prettylisavpn.com\(prefix)/")!
+        let site = PhoneDocuments.site(documentLanguage)
         return VStack(alignment: .leading, spacing: 0) {
             Link(destination: site) {
                 HStack(spacing: 6) {
@@ -386,7 +402,7 @@ private struct IOSLoginView: View {
                 }.foregroundStyle(PhoneStyle.mint).frame(minHeight: 44)
             }.accessibilityIdentifier("login-website")
             Divider().overlay(PhoneStyle.card.opacity(0.35)).padding(.bottom, 4)
-            ForEach(["terms", "privacy", "refunds", "payments"], id: \.self) { document in
+            ForEach(PhoneDocuments.keys, id: \.self) { document in
                 Link(destination: site.appendingPathComponent("legal/\(document)", isDirectory: true)) {
                     Text(label("legal_" + document)).font(PhoneStyle.font(13))
                         .multilineTextAlignment(.leading).foregroundStyle(PhoneStyle.card)
@@ -403,6 +419,7 @@ private struct IOSHomeView: View {
     @Environment(\.locale) private var locale
     @State private var choosingCountry = false
     private var canStart: Bool {
+        if model.stopPending && !model.fixtures { return false }
         switch model.connection {
         case .disconnected: return true
         case .failed: return model.simulation || model.vpn.localTunnelDown
@@ -454,7 +471,10 @@ private struct IOSHomeView: View {
                     .accessibilityAddTraits(.updatesFrequently)
                 if case .connecting(let method) = model.connection { Text(Methods.label(method)) }
                 if case .connected(let method) = model.connection { Text(Methods.label(method)) }
-                if case .failed(let code) = model.connection { Text(errorText(code)).foregroundStyle(PhoneStyle.danger).font(PhoneStyle.font(13)) }
+                if case .failed(let code) = model.connection {
+                    Text(model.stopPending ? L("vpn_cleanup") : errorText(code))
+                        .foregroundStyle(PhoneStyle.danger).font(PhoneStyle.font(13))
+                }
                 if model.connection.protected, !model.simulation, let lease = model.vpn.lease, let ip = model.vpn.verifiedIP {
                     Divider().overlay(PhoneStyle.secondary.opacity(0.3))
                     HStack(spacing: 10) {
@@ -614,9 +634,23 @@ struct IOSDevicesView: View {
     }
 }
 
+private enum PhoneDocuments {
+    static let keys = ["terms", "privacy", "refunds", "payments"]
+    static let icons = ["terms": "📄", "privacy": "🔐", "refunds": "↩️", "payments": "💳"]
+    static func label(_ key: String) -> String { "legal_" + key }
+    static func site(_ language: String) -> URL {
+        let locale = language == "zh-Hans" ? "zh" : language
+        let prefix = locale == "ru" ? "" : "/" + locale
+        return URL(string: "https://prettylisavpn.com\(prefix)/")!
+    }
+}
+
 private struct IOSAboutView: View {
     @State private var question = faqEntries[0]
     @ObservedObject var model: AppModel
+    let documentLanguage: String
+    @Environment(\.openURL) private var openURL
+    @State private var linkFailed = false
     var body: some View {
         PhonePage(title: L("about")) {
             HStack(alignment: .top, spacing: 30) {
@@ -643,12 +677,33 @@ private struct IOSAboutView: View {
                     .font(PhoneStyle.font(15)).frame(maxWidth: .infinity, alignment: .leading).id(question.id)
             }
             PhoneCard {
+                Text(L("legal_documents")).font(PhoneStyle.font(18, .bold))
+                Text(L("legal_intro")).font(PhoneStyle.font(13)).foregroundStyle(PhoneStyle.secondary)
+                VStack(spacing: 10) {
+                    ForEach(PhoneDocuments.keys, id: \.self) { key in
+                        Button {
+                            let url = PhoneDocuments.site(documentLanguage)
+                                .appendingPathComponent("legal/\(key)", isDirectory: true)
+                            openURL(url) { accepted in linkFailed = !accepted }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text(PhoneDocuments.icons[key] ?? "📄").accessibilityHidden(true)
+                                Text(L(PhoneDocuments.label(key))).multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "arrow.up.right")
+                            }.font(PhoneStyle.font(15)).foregroundStyle(PhoneStyle.chrome).padding(14)
+                                .background(PhoneStyle.lilac.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain).accessibilityIdentifier("about-document-" + key)
+                    }
+                }
+                if linkFailed { Text(L("legal_open_failed")).foregroundStyle(PhoneStyle.danger) }
+            }
+            PhoneCard {
                 Text(L("about_support_title")).font(PhoneStyle.font(18, .bold))
                 Text(L("about_support_prompt")).font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary)
                 Button(L("about_contact_support")) { model.page = .support }.buttonStyle(PhoneActionStyle())
                     .accessibilityIdentifier("about-support")
             }
-            Text("inspired by love of my life, Lisa").font(PhoneStyle.font(11)).foregroundStyle(PhoneStyle.card.opacity(0.8))
             DisclosureGroup(L("ios_legal")) {
                 VStack(alignment: .leading, spacing: 16) {
                     Link("prettylisavpn.com", destination: URL(string: "https://prettylisavpn.com")!)
@@ -656,7 +711,8 @@ private struct IOSAboutView: View {
                     Text(L("apple_full_tunnel"))
                     Text("Rubik · SIL Open Font License 1.1")
                 }.font(PhoneStyle.font(12)).padding(.top, 12)
-            }.foregroundStyle(PhoneStyle.card).tint(PhoneStyle.card)
+            }.font(PhoneStyle.font(13)).foregroundStyle(PhoneStyle.card).tint(PhoneStyle.card)
+            Text("inspired by love of my life, Lisa").font(PhoneStyle.font(11)).foregroundStyle(PhoneStyle.card.opacity(0.8))
         }
     }
     private func version(_ label: String, _ value: String) -> some View {
