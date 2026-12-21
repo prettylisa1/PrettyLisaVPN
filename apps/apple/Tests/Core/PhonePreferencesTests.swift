@@ -47,9 +47,13 @@ final class PhonePreferencesTests: XCTestCase {
         methods.set("sstp", enabled: false)
         XCTAssertEqual(methods.order, rows)
         XCTAssertEqual(PhoneMethodDraft(saved: methods.selected).order.first, "wireguard")
-        methods.randomize()
-        XCTAssertEqual(methods.order, rows)
-        XCTAssertFalse(methods.selected.isEmpty)
+        for _ in 0..<100 {
+            let previous = Set(methods.selected)
+            methods.randomize()
+            XCTAssertNotEqual(Set(methods.selected), previous)
+            XCTAssertEqual(methods.order, rows)
+            XCTAssertFalse(methods.selected.isEmpty)
+        }
     }
 
     func testServiceGroupsStayInSavedOrderWhileEditing() {

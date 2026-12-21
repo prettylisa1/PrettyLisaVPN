@@ -187,9 +187,13 @@ final class AppleUITests: XCTestCase {
             randomize.tap()
             XCTAssertEqual(initialOrder, app.switches.allElementsBoundByIndex.map { $0.label })
             XCTAssertTrue(app.buttons["save-methods"].isEnabled)
-            let selection = app.switches.allElementsBoundByIndex.map { $0.label + ":" + String(describing: $0.value) }
+            // Form instantiates only nearby switches. Compare the full accessible
+            // selection as changes may be entirely below the visible rows.
+            let selection = randomize.value as? String
+            XCTAssertFalse(selection?.isEmpty ?? true)
             randomize.tap()
-            XCTAssertNotEqual(app.switches.allElementsBoundByIndex.map { $0.label + ":" + String(describing: $0.value) }, selection)
+            XCTAssertNotEqual(randomize.value as? String, selection)
+            XCTAssertEqual(initialOrder, app.switches.allElementsBoundByIndex.map { $0.label })
             capture(app, "reference-random-methods-\(theme)")
             app.buttons["nav-back"].tap()
             app.buttons["nav-about"].tap()

@@ -153,7 +153,8 @@ struct PhoneSupport: View {
     private func field(_ key: String, _ text: Binding<String>, _ limit: Int, multiline: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L(key)).font(PhoneStyle.font(14)).foregroundStyle(PhoneStyle.secondary)
-            TextField(L(key), text: text, axis: multiline ? .vertical : .horizontal)
+            TextField(L(key), text: text, prompt: Text(""), axis: multiline ? .vertical : .horizontal)
+                .accessibilityLabel(L(key))
                 .lineLimit(multiline ? 3...12 : 1...1)
                 .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(PhoneStyle.secondary.opacity(0.65)))

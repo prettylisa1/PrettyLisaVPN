@@ -460,6 +460,7 @@ private struct PhoneMethods: View {
                 Button { draft.randomize() } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
                 }.buttonStyle(.borderless).accessibilityLabel(L("randomize_methods"))
+                    .accessibilityValue(draft.selected.map(Methods.label).joined(separator: ", "))
                     .accessibilityIdentifier("randomize-methods")
             }
             Button(L("traffic_save")) {
