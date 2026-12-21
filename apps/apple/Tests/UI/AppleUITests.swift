@@ -244,6 +244,9 @@ final class AppleUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["simulation-banner"].exists)
             XCTAssertFalse(app.staticTexts["SECURE_STORAGE_UNAVAILABLE"].exists)
             XCTAssertFalse(app.buttons["session-recovery"].exists)
+            #if os(iOS)
+            XCTAssertTrue(app.descendants(matching: .any)["login-website"].firstMatch.exists)
+            #endif
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "real-api-login-\(theme)-no-vpn-proof"; shot.lifetime = .keepAlways; add(shot)
             app.terminate()

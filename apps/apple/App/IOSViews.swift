@@ -77,6 +77,13 @@ struct IOSRootView<Banners: View>: View {
         .background(PhoneStyle.chrome.ignoresSafeArea())
         // The supplied reference uses fixed light cards in its purple shell in both OS themes.
         // System sheets/forms remain light too so their field contrast matches those cards.
+        .alert(L("ui_remove_local_session"), isPresented: $model.logoutRecovery) {
+            Button(L("ui_retry")) { model.logout() }
+            Button(L("ui_remove_and_sign_in"), role: .destructive) { model.confirmLocalLogout() }
+            Button(L("ui_cancel"), role: .cancel) {}
+        } message: {
+            Text(L("error_0") + "\n\n" + L("ui_this_removes_local_credentials_and_opens_sign_in_it_does_not_conf"))
+        }
         .onChange(of: model.page) { _, _ in advanced = false; editing = nil }
         .onChange(of: signedIn) { _, _ in editing = nil }
         .onChange(of: model.deviceLimited) { _, _ in editing = nil }
@@ -302,7 +309,13 @@ private struct IOSLoginView: View {
                 }
             }
             if model.otpSent {
-                Button(label("ui_change_email"), action: changeEmail).disabled(model.busy)
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let seconds = model.resend?.remaining() ?? 0
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { otpLinks(seconds) }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 0) { otpLinks(seconds) }
+                    }
+                }
             }
             Button(action: submit) {
                 Text(label(model.busy ? "processing" : model.otpSent ? "ui_sign_in" : "ui_continue"))
@@ -314,6 +327,26 @@ private struct IOSLoginView: View {
         .padding(20).foregroundStyle(PhoneStyle.ink).tint(PhoneStyle.purple)
         .background(PhoneStyle.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(PhoneStyle.lilac.opacity(0.2)))
+    }
+
+    @ViewBuilder private func otpLinks(_ seconds: Int) -> some View {
+        let title = seconds > 0 ? String(format: label("ui_resend_in_0_s"), String(seconds))
+                                : label("ui_resend_the_code")
+        otpLink(title, enabled: seconds == 0 && !model.busy) {
+            code = ""; validation = nil
+            model.requestOTP(address)
+        }.accessibilityIdentifier("otp-resend")
+        otpLink(label("ui_change_email"), enabled: !model.busy, action: changeEmail)
+            .accessibilityIdentifier("change-email")
+    }
+
+    private func otpLink(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(PhoneStyle.font(12, .medium, relativeTo: .caption))
+                .underline(enabled).multilineTextAlignment(.leading)
+                .foregroundStyle(enabled ? PhoneStyle.chrome : PhoneStyle.secondary)
+                .padding(.horizontal, 4).frame(minHeight: 48).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!enabled)
     }
 
     private func changeEmail() {
@@ -337,11 +370,22 @@ private struct IOSLoginView: View {
     private var documents: some View {
         let locale = documentLanguage == "zh-Hans" ? "zh" : documentLanguage
         let prefix = locale == "ru" ? "" : "/" + locale
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 12, alignment: .leading)], spacing: 4) {
+        let site = URL(string: "https://prettylisavpn.com\(prefix)/")!
+        return VStack(alignment: .leading, spacing: 0) {
+            Link(destination: site) {
+                HStack(spacing: 6) {
+                    Text("prettylisavpn.com").font(PhoneStyle.font(16, .semibold))
+                    Image(systemName: "arrow.up.right").font(.caption.bold())
+                }.foregroundStyle(PhoneStyle.mint).frame(minHeight: 44)
+            }.accessibilityIdentifier("login-website")
+            Divider().overlay(PhoneStyle.card.opacity(0.35)).padding(.bottom, 4)
             ForEach(["terms", "privacy", "refunds", "payments"], id: \.self) { document in
-                Link(label("legal_" + document),
-                     destination: URL(string: "https://prettylisavpn.com\(prefix)/legal/\(document)/")!)
-                    .font(PhoneStyle.font(12)).frame(minHeight: 48).opacity(0.85)
+                Link(destination: site.appendingPathComponent("legal/\(document)", isDirectory: true)) {
+                    Text(label("legal_" + document)).font(PhoneStyle.font(13))
+                        .multilineTextAlignment(.leading).foregroundStyle(PhoneStyle.card)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.accessibilityIdentifier("login-" + document)
             }
         }
     }
@@ -360,15 +404,15 @@ private struct IOSHomeView: View {
     }
     private var status: String { HomeView(model: model).stateKey }
     private var plan: String {
-        switch model.profile?.plan { case "PLATINUM": return "Platinum 💎"; case "PREMIUM": return "Premium"; case "FREE": return "Free"; default: return L("unavailable") }
+        model.profile.map { PhonePlan.label($0.plan) } ?? L("unavailable")
     }
     var body: some View {
         PhonePage {
             PhoneCard {
                 field("dash_account", model.profile?.email ?? "")
-                HStack(alignment: .top, spacing: 24) {
-                    field("dash_plan", plan)
-                    field("dash_devices", "\(model.profile?.active_device_count ?? 0) / 5")
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 36) { accountDetails }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 12) { accountDetails }
                 }
                 if let seconds = model.profile?.entitlements?.remaining {
                     HStack {
@@ -380,6 +424,11 @@ private struct IOSHomeView: View {
             }
             PhoneCard {
                 Text(L("dash_where")).font(PhoneStyle.font(18, .bold))
+                if model.homeUnavailable {
+                    Text(L("error_0")).font(PhoneStyle.font(14)).foregroundStyle(PhoneStyle.secondary)
+                    Button(L("ui_retry")) { Task { await model.loadPage() } }
+                        .buttonStyle(.bordered).disabled(model.busy)
+                }
                 Menu {
                     Picker(L("dash_where"), selection: $model.country) {
                         Text("🌐 " + L("ui_autopilot")).tag("AUTO")
@@ -400,7 +449,7 @@ private struct IOSHomeView: View {
                 Button(L(canStart ? "dash_connect" : "vpn_disconnect")) {
                     if canStart { model.connect() } else { Task { await model.disconnect() } }
                 }.buttonStyle(PhoneActionStyle())
-                    .disabled(canStart ? model.busy || model.vpn.busy || model.countries == nil : model.connection == .disconnecting)
+                    .disabled(canStart ? model.busy || model.vpn.busy || model.homeUnavailable || model.countries == nil : model.connection == .disconnecting)
                     .accessibilityIdentifier(canStart ? "connect" : "disconnect")
                 Text(L(status)).font(PhoneStyle.font(18, .bold)).accessibilityIdentifier("vpn-status")
                     .accessibilityAddTraits(.updatesFrequently)
@@ -436,10 +485,14 @@ private struct IOSHomeView: View {
                 }.padding(24).presentationDetents([.medium, .large])
             }
     }
+    @ViewBuilder private var accountDetails: some View {
+        field("dash_plan", plan)
+        field("dash_devices", "\(model.profile?.active_device_count ?? 0) / 5")
+    }
     private func field(_ key: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(L(key)).font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary)
-            Text(value).font(PhoneStyle.font(17, .bold)).textSelection(.enabled)
+            Text(value).font(PhoneStyle.font(16, .semibold)).textSelection(.enabled)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func countryName(_ code: String) -> String { locale.localizedString(forRegionCode: code) ?? code }
