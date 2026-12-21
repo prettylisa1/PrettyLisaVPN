@@ -98,7 +98,7 @@ async def monitoring(
     node_id: UUID | None = None,
     days: Annotated[int, Query(ge=1, le=7)] = 7,
 ) -> dict[str, Any]:
-    snapshot = await service.monitoring(node_id, days)
+    snapshot = await service.monitoring(node_id, days, report=True)
     if node_id is None:
         snapshot["relay_checks"] = await service.relay_summary()
     return snapshot

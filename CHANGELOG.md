@@ -13,6 +13,10 @@
 незавершённой оплате сохранены. [Проверка соответствия](docs/testing-parity.md).
 
 
+### Доступность VPN по любому способу подключения
+
+- Backend 1.9.5 → 1.9.6, dashboard 0.25.6 → 0.25.7. Один успешный способ подтверждает доступность сервера за час или пары посредник → выход. В деталях сохранены отдельные попытки. [Правила отчёта](docs/any-method-availability.md).
+
 ### VPN connection recovery
 
 - Backend 1.9.4 to 1.9.5: exclude nodes from new VPN admissions after three target-side control failures, until a later verified data-path check confirms recovery. Existing tunnels, API contract and database schema are unchanged.

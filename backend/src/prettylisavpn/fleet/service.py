@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from prettylisavpn.config import Settings
 from prettylisavpn.connections import Postgres
+from prettylisavpn.fleet.availability import hourly_report
 from prettylisavpn.fleet.domain import (
     FleetError,
     ManagedConfig,
@@ -200,14 +201,17 @@ class FleetService:
                 raise FleetError("fleet_operation_not_found", 404)
             return operation_view(row)
 
-    async def relay_summary(self) -> dict[str, int]:
+    async def relay_summary(self) -> dict[str, Any]:
         from prettylisavpn.fleet.relay_checks import Matrix
 
         async with self.postgres.session() as session:
             matrix = await Matrix.load(session, self.settings.managed_vpn_secret is not None)
-        return matrix.summary(datetime.now(UTC))
+        now = datetime.now(UTC)
+        return {**matrix.summary(now), "routes": matrix.route_summary(now)}
 
-    async def monitoring(self, node_id: UUID | None = None, days: int = 7) -> dict[str, Any]:
+    async def monitoring(
+        self, node_id: UUID | None = None, days: int = 7, *, report: bool = False
+    ) -> dict[str, Any]:
         now = datetime.now(UTC)
         end_hour = now.replace(minute=0, second=0, microsecond=0)
         start = end_hour - timedelta(hours=days * 24 - 1)
@@ -231,13 +235,25 @@ class FleetService:
                 raise FleetError("fleet_node_not_found", 404)
             ids = [node.id for node in nodes]
             methods = {node.id: method for node, method in roster if method is not None}
+            engines = ("wireguard", "managed") if report else ("wireguard",)
+            configured = {(m.node_id, m.method): m for m in methods.values()}
+            if report:
+                for managed in await session.scalars(
+                    select(FleetMethodRecord).where(
+                        FleetMethodRecord.node_id.in_(ids),
+                        FleetMethodRecord.method == "managed",
+                        FleetMethodRecord.configured_at.is_not(None),
+                    )
+                ):
+                    configured[managed.node_id, managed.method] = managed
             rows = (
                 await session.scalars(
                     select(FleetObservationRecord)
                     .where(
                         FleetObservationRecord.node_id.in_(ids),
-                        FleetObservationRecord.method == "wireguard",
-                        FleetObservationRecord.observed_at >= start,
+                        FleetObservationRecord.method.in_(engines),
+                        FleetObservationRecord.observed_at
+                        >= (start - timedelta(days=1) if report else start),
                         FleetObservationRecord.observed_at <= now,
                     )
                     .order_by(FleetObservationRecord.observed_at)
@@ -250,10 +266,34 @@ class FleetService:
         total_expected = total_known = total_healthy = 0
         for node in nodes:
             records = by_node[node.id]
-            observations = [Observation.model_validate(row.data) for row in records]
+            details: dict[datetime, dict[str, Any]] = {}
             method = methods.get(node.id)
+            current = None
+            if report:
+                expected_methods = {name for name in engines if (node.id, name) in configured}
+                chosen, details = hourly_report(
+                    records, expected_methods, start, node.capacity, self.settings
+                )
+                recent = [(r, x) for r, x in chosen if x.observed_at >= now - timedelta(minutes=75)]
+                if recent:
+                    current = recent[-1]
+                    # During an incomplete hour, keep a fresh positive result.
+                    # Never mask a new confirmed failure with last hour's success.
+                    if current[1].status == "UNKNOWN":
+                        current = next(
+                            ((r, x) for r, x in reversed(recent) if x.status == "HEALTHY"), current
+                        )
+                    method = configured.get((node.id, current[0].method))
+                records = [r for r, x in chosen if x.observed_at >= start]
+                observations = [x for _, x in chosen if x.observed_at >= start]
+                rated = [x for _, x in chosen]
+                if current:
+                    rated = [x for x in rated if x.observed_at <= current[1].observed_at]
+            else:
+                observations = [Observation.model_validate(row.data) for row in records]
+                rated = observations
             quality = server_quality(
-                observations,
+                rated,
                 node.capacity,
                 now,
                 speed_target_mbps=self.settings.fleet_speed_target_mbps,
@@ -283,6 +323,9 @@ class FleetService:
                         "upload_mbps": item.upload_mbps,
                         "connection_ms": item.connection_ms,
                         "active_connections": item.active_connections,
+                        **details.get(
+                            item.observed_at.replace(minute=0, second=0, microsecond=0), {}
+                        ),
                     }
                 )
             for item in observations:
@@ -320,7 +363,9 @@ class FleetService:
             total_expected += expected
             total_known += known
             total_healthy += healthy
-            latest = observations[-1].model_dump(mode="json") if observations else None
+            latest_record = current[0] if current else records[-1] if records else None
+            latest_item = current[1] if current else observations[-1] if observations else None
+            latest = latest_item.model_dump(mode="json") if latest_item else None
             full = next(
                 (
                     item
@@ -335,14 +380,14 @@ class FleetService:
                     "name": node.name,
                     "country_code": node.country_code,
                     "group": node.group,
-                    "method": "wireguard",
+                    "method": latest_record.method if latest_record else "wireguard",
                     "configuration_state": method.state if method else "REGISTERED",
                     "capacity": node.capacity,
                     "is_available_for_free": node.is_available_for_free,
                     **quality,
                     "latest": latest,
-                    "latest_source_id": str(records[-1].source_id)
-                    if records and records[-1].source_id
+                    "latest_source_id": str(latest_record.source_id)
+                    if latest_record and latest_record.source_id
                     else None,
                     "last_full_check_at": full.observed_at if full else None,
                     "next_check_at": method.next_check_at if method else None,
