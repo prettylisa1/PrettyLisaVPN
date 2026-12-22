@@ -149,7 +149,7 @@ loopback API; настоящую почту этот сценарий не от�
 Точные CI, product/build SHA, native artifacts, development deploy и реальная
 SMTP-проверка фиксируются в task PR. Скриншот не является доказательством inbox delivery.
 
-### iOS 0.13.2 · backend 1.10.3
+### iOS 0.13.2 · backend 1.10.4
 
 The existing multipart report accepts IOS schema 4 with the shared diagnostic context,
 os_version and the same bounded logs as Windows v4. Session references are checked

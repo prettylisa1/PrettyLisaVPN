@@ -115,6 +115,20 @@
       "hefte PrettyLisaVPN im erweiterungsmenü an. melde dich mit dem e-mail-code an und verbinde dich."
     ]
   },
+  "gift": {
+    "title": "premium verschenken",
+    "description": "wähle eine laufzeit für PrettyLisaVPN. die beschenkte person löst den gutschein im eigenen konto ein.",
+    "action": "gutschein auswählen",
+    "duration": "laufzeit",
+    "month": "1 monat",
+    "quarter": "3 monate",
+    "year": "1 jahr",
+    "lifetime": "lebenslang ∞",
+    "monthly": "pro monat",
+    "terms": "die laufzeit beginnt beim einlösen oder verlängert vorhandenes premium. keine automatische verlängerung.",
+    "soon": "verkauf startet bald",
+    "redeem": "schon einen gutschein? im konto einlösen"
+  },
   "telegram": {
     "title": "bleiben wir in kontakt",
     "text": "neuigkeiten und updates zu PrettyLisaVPN in unserem Telegram-kanal. abonniere uns und bleib auf dem laufenden.",

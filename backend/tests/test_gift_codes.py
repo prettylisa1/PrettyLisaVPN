@@ -64,3 +64,16 @@ async def test_manual_promo_and_limit():
     assert (await codes.check(user, body, native=False, redeem=False))["kind"] == "promo"
     with pytest.raises(BillingConflictError):
         await codes.check(user, body, native=True, redeem=False)
+
+
+@pytest.mark.asyncio
+async def test_expired_code_is_distinct_from_an_invalid_gift():
+    commerce = AsyncMock()
+    commerce.preview.return_value = None
+    commerce.promo_expired.return_value = True
+    redis = AsyncMock()
+    redis.incr.return_value = 2
+    service = BillingCodes(commerce, redis, AsyncMock())
+    with pytest.raises(BillingConflictError) as error:
+        await service.check(uuid4(), CodeInput(code="OLD"), native=False, redeem=False)
+    assert error.value.code == "PROMO_EXPIRED"

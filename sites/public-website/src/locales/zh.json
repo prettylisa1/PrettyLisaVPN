@@ -115,6 +115,20 @@
       "在扩展程序菜单中固定 PrettyLisaVPN。使用邮件验证码登录，然后连接。"
     ]
   },
+  "gift": {
+    "title": "赠送 premium",
+    "description": "为亲友选择 PrettyLisaVPN 使用时长。收礼人可在自己的账户中兑换礼品卡。",
+    "action": "选择礼品卡",
+    "duration": "礼品有效期",
+    "month": "1 个月",
+    "quarter": "3 个月",
+    "year": "1 年",
+    "lifetime": "终身 ∞",
+    "monthly": "每月",
+    "terms": "兑换后开始计时，已有 premium 的用户将延长使用期限。不会自动续订。",
+    "soon": "即将开售",
+    "redeem": "已有礼品卡？前往账户兑换"
+  },
   "telegram": {
     "title": "保持联系",
     "text": "订阅我们的 Telegram 频道，及时了解 PrettyLisaVPN 的最新消息与更新。",

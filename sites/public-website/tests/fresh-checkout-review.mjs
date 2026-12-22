@@ -9,6 +9,7 @@ export async function reviewFreshCheckout(browser, origin) {
   const t = portalCopy.ru, account = randomUUID(), offer = randomUUID();
   const records = new Map(), requests = new Map(), commands = [], visits = [];
   let redeemed = false;
+  const monthPromo = randomUUID();
   let commerce = null, nativeCard = null;
   let current = null, lost = false, renewal = false, rejectRequest = null;
   const create = () => {
@@ -35,6 +36,12 @@ export async function reviewFreshCheckout(browser, origin) {
     const reply = json => route.fulfill({ json });
     if (path === "/codes/preview" || path === "/codes/redeem") {
       const body = route.request().postDataJSON();
+      if (body.code === "EXPIRED" || body.code === "INVALID")
+        return route.fulfill({status:409,json:{error:{code:body.code==="EXPIRED"?"PROMO_EXPIRED":"CODE_UNAVAILABLE"}}});
+      if (body.code === "MONTH" && path === "/codes/preview")
+        return reply({kind:"promo",offer:{campaign:monthPromo,routes:["SBP"],packages:[
+          {package:0,months:1,term:1,price:39900,total:19900,code:"MONTH",monthly_minor:19900}
+        ]}});
       if (body.code === "YEAR" && path === "/codes/preview")
         return reply({kind:"promo",offer:{ ...commerce, packages: [{package:0,months:12,price:238800,total:191000,code:"YEAR"}] }});
       assert.equal(body.code,"GIFT");
@@ -184,6 +191,31 @@ export async function reviewFreshCheckout(browser, origin) {
     await page.locator(".package-currency button").first().click();
     assert.match(await page.locator(".portal-purchase button.button").innerText(),/999/);
     assert.equal(commands.length,packageCount);
+    for (const index of [0,1,2]) {
+      await page.goto(origin+"/account/");
+      await page.locator(".portal-code summary").click();
+      await page.getByPlaceholder("промокод").fill("month");
+      await page.getByRole("button",{name:"применить"}).click();
+      await page.locator(".portal-purchase button.button").filter({hasText:"199"}).waitFor();
+      assert.equal(await rows.count(),3);
+      assert.equal(await rows.last().locator("input").isChecked(),true);
+      assert.equal(await page.getByText("по промокоду",{exact:true}).count(),1);
+      if (index===0) {
+        await page.locator(".portal-plan").screenshot({path:"review/billing/discounted-packages.png"});
+        await page.locator(".package-currency button").last().click();
+        assert.equal(await rows.count(),3);
+        assert.equal(await page.getByText("по промокоду",{exact:true}).count(),0);
+        assert.equal(await page.locator(".portal-purchase button.button:visible").count(),0);
+        await page.locator(".package-currency button").first().click();
+      }
+      await rows.nth(index).click();
+      await page.locator(".portal-purchase button.button").click();
+      await page.waitForURL("https://checkout.provider.example/**");
+      assert.deepEqual(commands.at(-1).selection,{
+        campaign:index===2?monthPromo:commerce.campaign,package:2-index,months:[12,3,1][index],
+        total:[349900,99900,19900][index],code:index===2?"MONTH":""
+      });
+    }
     commerce = { campaign:randomUUID(), manual:true, routes:["SBP"], packages:[{package:0,months:12,price:238800,total:238800,code:""}] };
     const count = commands.length;
     await page.goto(origin + "/account/#action=pay&client=android");
@@ -200,11 +232,25 @@ export async function reviewFreshCheckout(browser, origin) {
     const beforeGift = commands.length;
     await page.goto(origin+"/account/");
     await page.locator(".portal-code summary").click();
+    for (const [code,message] of [["expired","срок промокода истёк"],["invalid","код недоступен"]]) {
+      await page.getByPlaceholder("промокод").fill(code);
+      await page.getByRole("button",{name:"применить"}).click();
+      await page.getByText(message,{exact:true}).waitFor();
+    }
     await page.getByPlaceholder("промокод").fill("gift");
     await page.getByRole("button",{name:"применить"}).click();
     await page.getByText(/premium · пожизненно/).waitFor();
     assert.equal(redeemed,false);
-    await page.getByRole("button",{name:"активировать сертификат"}).click();
+    const activate=page.getByRole("button",{name:"активировать сертификат"});
+    assert.equal(await page.locator(".portal-code summary").evaluate(node=>getComputedStyle(node).color),"rgb(95, 34, 217)");
+    await page.mouse.move(0,0);
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector(".gift-activate")).backgroundColor==="rgb(95, 34, 217)");
+    await page.locator(".portal-code").screenshot({path:"review/billing/certificate-activation.png"});
+    await page.getByPlaceholder("промокод").fill("gift2");
+    assert.equal(await page.locator(".gift-activate").count(),0);
+    await page.getByPlaceholder("промокод").fill("gift");
+    await page.getByRole("button",{name:"применить"}).click();
+    await activate.click();
     await page.getByText("сертификат активирован").waitFor();
     assert.equal(redeemed,true);
     assert.equal(commands.length,beforeGift);
