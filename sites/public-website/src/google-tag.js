@@ -6,7 +6,7 @@ if (window.location.hostname === "prettylisavpn.com") {
   };
   window.gtag("js", new Date());
 
-  const publicPage = !/^\/(?:[a-z]{2}\/)?(?:account|payment)(?:\/|$)/i.test(
+  const publicPage = !/^\/(?:[a-z]{2}\/)?(?:account|payment|gifts)(?:\/|$)/i.test(
     window.location.pathname,
   );
   if (publicPage) {

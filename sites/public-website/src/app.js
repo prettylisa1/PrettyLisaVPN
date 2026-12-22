@@ -10,7 +10,9 @@ import {
   formatMonthlyPrice,
 } from "./pricing.mjs";
 
-initHeaderSession();
+const session = initHeaderSession();
+const gifts = document.querySelector("[data-gifts]");
+if (gifts) import("./gifts.mjs").then(({ mountGifts }) => mountGifts(gifts, session));
 
 // Attribution for this checkout tab only. Never store the landing URL.
 const offerSource = new URLSearchParams(location.search).get("utm_source");

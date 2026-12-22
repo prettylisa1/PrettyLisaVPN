@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from prettylisavpn.billing.model import BillingOperationRecord
+from prettylisavpn.billing.model import BillingOperationRecord, GiftOrder
 from prettylisavpn.billing.platega_api import minor_units
 from prettylisavpn.billing.platega_model import (
     PlategaAgreementRecord,
@@ -149,7 +149,21 @@ class PlategaCallbacks:
                 BillingOperationRecord, operation_id, with_for_update=True
             )
             payment = await session.get(PlategaPaymentRecord, operation_id, with_for_update=True)
-            if operation is None or payment is None:
+            if operation is None:
+                gift = await session.get(GiftOrder, operation_id, with_for_update=True)
+                if gift:
+                    if gift.amount_minor != amount or gift.provider_id not in (None, identity):
+                        raise InvalidPlategaCallback
+                    gift.provider_id = identity
+                    if status in ("CHARGEBACKED", "PARTIALLY_REFUNDED", "DISPUTED") or (
+                        status == "CONFIRMED" and gift.state == "CANCELED"
+                    ):
+                        gift.state = "REVIEW"
+                        gift.next_attempt = gift.redirect = None
+                    elif gift.state == "PENDING":
+                        gift.next_attempt = datetime.now(UTC)
+                return
+            if payment is None:
                 return
             if (
                 operation.provider_name != "platega_one_time"

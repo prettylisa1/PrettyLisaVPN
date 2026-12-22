@@ -37,6 +37,7 @@ from prettylisavpn.billing.cardlink_store import PostgresCardlinkReceipts
 from prettylisavpn.billing.codes import BillingCodes
 from prettylisavpn.billing.commerce import Commerce
 from prettylisavpn.billing.commerce_routes import router as commerce_router
+from prettylisavpn.billing.gift_orders import TEST_ORIGIN, GiftOrders
 from prettylisavpn.billing.operations import BillingOperationsService
 from prettylisavpn.billing.platega import PlategaBillingProvider
 from prettylisavpn.billing.platega_api import PlategaAPI
@@ -304,8 +305,20 @@ def create_app(
                     else None
                 )
                 if isinstance(cache, Valkey):
+                    gift_key = config.otp_hmac_secret.get_secret_value().encode()
+                    mail = payments_email_provider(config)
+                    if (
+                        isinstance(active_billing_provider, PlategaBillingProvider)
+                        and active_billing_provider.one_time
+                        and isinstance(pg, Postgres)
+                        and config.public_website_origin == TEST_ORIGIN
+                        and mail
+                    ):
+                        app.state.gift_orders = GiftOrders(
+                            pg, cache.client, active_billing_provider.api, mail, gift_key
+                        )
                     app.state.billing_codes = BillingCodes(
-                        app.state.commerce, cache.client, app.state.billing_web_sessions
+                        app.state.commerce, cache.client, app.state.billing_web_sessions, gift_key
                     )
                 app.state.billing_renewals = (
                     BillingRenewals(
@@ -345,6 +358,8 @@ def create_app(
                     if isinstance(pg, Postgres)
                     else None
                 )
+                gifts = getattr(app.state, "gift_orders", None)
+                gift_task = asyncio.create_task(gifts.run(monitor_stop)) if gifts else None
                 billing_task = (
                     asyncio.create_task(active_billing_worker.run(monitor_stop))
                     if active_billing_provider is not None and isinstance(pg, Postgres)
@@ -365,6 +380,8 @@ def create_app(
                     yield
                 finally:
                     monitor_stop.set()
+                    if gift_task:
+                        await gift_task
                     if billing_task is not None:
                         await billing_task
                     if platega_task is not None:

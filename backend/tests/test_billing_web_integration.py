@@ -215,3 +215,88 @@ async def test_expired_promo_is_scoped_to_environment_and_audience(access_state)
             await s.execute(
                 text("DELETE FROM commerce_campaigns WHERE environment=:env"), dict(env=env)
             )
+
+
+async def test_gift_payment_recovery_and_retry(access_state):
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from sqlalchemy import delete, update
+
+    from prettylisavpn.billing.codes import BillingCodes, CodeInput
+    from prettylisavpn.billing.commerce import Commerce
+    from prettylisavpn.billing.gift_orders import TEST_ORIGIN, GiftOrders, Purchase, present
+    from prettylisavpn.billing.model import GiftOrder, GiftRecord
+    from prettylisavpn.billing.operations import BillingOperationNotFoundError
+    from prettylisavpn.billing.platega_api import (
+        PlategaPayment,
+        PlategaUnavailable,
+        description_for,
+    )
+    from prettylisavpn.emailing.domain import EmailProviderUnavailableError
+
+    _, pg, user, *_ = access_state
+    api, mail = AsyncMock(), AsyncMock()
+    api.create_payment.side_effect = PlategaUnavailable
+    mail.send.side_effect = [EmailProviderUnavailableError, None]
+    async with Redis.from_url(os.environ["VALKEY_URL"], decode_responses=True) as redis:
+        orders = GiftOrders(pg, redis, api, mail, b"fixture")
+        body = Purchase(
+            request_id=uuid4(),
+            months=3,
+            amount_minor=99900,
+            recipient="gift@example.com",
+            context={"language": "ru"},
+        )
+        first, second = await asyncio.gather(orders.start(user, body), orders.start(user, body))
+        assert first == second and first.state == "PENDING"
+        api.create_payment.assert_awaited_once()
+        order = first.order_id
+        with pytest.raises(BillingOperationNotFoundError):
+            await orders.get(uuid4(), order)
+        payment = PlategaPayment(
+            id=uuid4(),
+            status="CONFIRMED",
+            currency="RUB",
+            amount_minor=99900,
+            payload=str(order),
+            description=description_for(order),
+            payment_method=2,
+        )
+        api.payment.return_value = payment
+        api.recover_payments.return_value = [payment]
+
+        async def due():
+            async with pg.session() as s, s.begin():
+                await s.execute(
+                    update(GiftOrder)
+                    .where(GiftOrder.id == order)
+                    .values(next_attempt=datetime.now(UTC))
+                )
+
+        await due()
+        assert await orders.step()
+        mail.send.assert_not_called()
+        assert await orders.step()
+        async with pg.session() as s:
+            row = await s.get(GiftOrder, order)
+            assert row.state == "PAID"
+            code = present(b"fixture", order, row.nonce)
+            digest = row.digest
+        await due()
+        await asyncio.gather(orders.step(), orders.step())
+        assert (await orders.get(user, order)).state == "SENT"
+        assert mail.send.await_count == 2
+        for call in mail.send.await_args_list:
+            message = call.args[0]
+            assert message.certificate_id == order and message.recipient == body.recipient
+            assert message.certificate_pdf.startswith(b"%PDF")
+        codes = BillingCodes(Commerce(pg, TEST_ORIGIN), redis, AsyncMock(), b"fixture")
+        for redeem in (False, True, True):
+            result = await codes.check(
+                user, CodeInput(code=code.lower()), native=False, redeem=redeem
+            )
+            assert result["months"] == 3
+        async with pg.session() as s, s.begin():
+            await s.execute(delete(GiftOrder).where(GiftOrder.id == order))
+            await s.execute(delete(GiftRecord).where(GiftRecord.digest == digest))

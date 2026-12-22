@@ -302,3 +302,29 @@ def test_account_bound_codes(web, native, action):
     call = app.state.billing_codes.check.await_args
     assert call.args[0] == user and call.args[1].code == "TEST123"
     assert call.kwargs == {"native": native, "redeem": action == "redeem"}
+
+
+def test_gift_checkout_owner_and_csrf(web):
+    from prettylisavpn.billing.gift_orders import GiftOrders, Status
+
+    client, app, _, user, _ = web
+    orders = app.state.gift_orders = Mock(spec=GiftOrders)
+    order = uuid4()
+    orders.start.return_value = orders.get.return_value = Status(
+        order_id=order, state="PENDING", months=1, amount_minor=39900
+    )
+    url = "/api/web/billing/gifts"
+    client.cookies.set(COOKIE, TOKEN)
+    body = dict(
+        request_id=str(uuid4()),
+        recipient="gift@example.com",
+        context={"language": "ru"},
+        months=1,
+        amount_minor=39900,
+    )
+    assert client.post(url, json=body).status_code == 403
+    result = client.post(url, json=body, headers=HEADERS)
+    assert result.status_code == 200 and "gift@example.com" not in result.text
+    assert orders.start.await_args.args[0] == user
+    assert client.get(url + "/" + str(order), headers=HEADERS).json() == result.json()
+    orders.get.assert_awaited_once_with(user, order)
