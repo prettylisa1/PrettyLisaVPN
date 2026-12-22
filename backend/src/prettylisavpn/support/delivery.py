@@ -64,6 +64,7 @@ class SupportSmtpMailer:
         message["Message-ID"] = f"<support.{message_id}@prettylisavpn.com>"
         message["Date"] = request.created_at
         diagnostics = payload["diagnostics"]
+        ios = diagnostics is not None and diagnostics.get("platform") == "IOS"
         android = diagnostics is not None and diagnostics.get("platform") == "ANDROID"
         chrome = diagnostics is not None and diagnostics.get("platform") == "CHROME_EXTENSION"
         windows_log = (
@@ -72,7 +73,9 @@ class SupportSmtpMailer:
             and diagnostics.get("schema_version") == 4
         )
         technical = (
-            "Android technical data and local event history: see diagnostics.json.\n"
+            "iOS technical data and local event history: see diagnostics.json.\n"
+            if ios
+            else "Android technical data and local event history: see diagnostics.json.\n"
             if android
             else "Chrome extension technical data and local event history: see diagnostics.json.\n"
             if chrome
@@ -94,7 +97,7 @@ class SupportSmtpMailer:
                 subtype="png",
                 filename=f"screenshot-{file.position + 1}.png",
             )
-        if android or chrome or windows_log:
+        if ios or android or chrome or windows_log:
             message.add_attachment(
                 json.dumps(diagnostics, ensure_ascii=False, indent=2).encode(),
                 maintype="application",

@@ -24,6 +24,8 @@ actor VPNTransport: HTTPTransport {
     var deletes = 0
     var closed = false
     var loseCreateResponse = false
+    var loseDelete = false
+    func loseDeleteResponse() { loseDelete = true }
     var wrongEgress = false
     var quotaUnavailable = false
     func loseResponse() { loseCreateResponse = true }
@@ -41,7 +43,10 @@ actor VPNTransport: HTTPTransport {
             if loseCreateResponse { throw ClientError("TIMEOUT") }
             return (try leaseData(), 202)
         }
-        if request.httpMethod == "DELETE" { deletes += 1; closed = true }
+        if request.httpMethod == "DELETE" {
+            deletes += 1; closed = true
+            if loseDelete { throw ClientError("TIMEOUT") }
+        }
         if request.url!.path.hasSuffix("/probe") {
             return (Data((wrongEgress ? #"{"verified":false,"ip":"1.2.3.4"}"# : #"{"verified":true,"ip":"8.8.4.4"}"#).utf8), 200)
         }
@@ -54,6 +59,68 @@ actor VPNTransport: HTTPTransport {
     }
 }
 final class VPNTests: XCTestCase {
+    func testPhonePageIgnoresLateAndSupersededResults() {
+        var load = PhonePageLoad()
+        XCTAssertTrue(load.waiting)
+        let first = load.begin()
+        let current = load.begin()
+        XCTAssertFalse(load.finish(first))
+        XCTAssertTrue(load.waiting)
+        XCTAssertTrue(load.finish(current, failed: true))
+        XCTAssertFalse(load.waiting)
+        XCTAssertFalse(load.finish(current))
+        XCTAssertTrue(load.failed)
+        let retry = load.begin()
+        XCTAssertTrue(load.finish(retry))
+        XCTAssertFalse(load.failed)
+    }
+
+    @MainActor func testPhoneFallbackAndDiagnosticAttachment() async throws {
+        let http = VPNTransport(), driver = TestDriver()
+        let session = Session(api: try API(base: URL(string: "https://api.example.com")!, transport: http),
+                              store: MemoryCredentials(Credentials(tokens: tokens())))
+        let vpn = VPNCoordinator(session: session, driver: driver, keyPair: { (testKey, testKey) })
+        vpn.phoneVerification = true
+        // Stub issues a WireGuard lease even for attempt one. Reject it, revoke, then retry.
+        vpn.connect(country: "DE", methods: ["sstp", "wireguard"])
+        for _ in 0..<200 {
+            if !vpn.busy { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(vpn.state, .connected("wireguard"))
+        XCTAssertEqual(vpn.previousMethod, "sstp")
+        XCTAssertEqual(driver.starts, 1)
+        let diagnostics = PhoneDiagnostics(version: "0.13.2", server: nil, language: "ru", plan: "FREE", coordinator: vpn)
+        let report = SupportReport(id: UUID(), subject: "VPN", description: "Test", email: "owner@example.com", diagnostics: diagnostics)
+        let restored = try WireJSON.decode(SupportReport.self, from: WireJSON.encode(report))
+        XCTAssertEqual(restored.diagnostics?.preview, diagnostics.preview)
+        let text = String(decoding: try restored.multipart(images: []).body, as: UTF8.self)
+        XCTAssertTrue(text.contains("\"platform\":\"IOS\""))
+        XCTAssertTrue(text.contains("\"backend_version\":null"))
+        XCTAssertTrue(text.contains("\"stage\":\"VERIFY\""))
+        XCTAssertTrue(text.contains("\"outcome\":\"FAILURE\""))
+        XCTAssertFalse(text.contains("8.8.4.4"))
+        XCTAssertFalse(text.contains(testKey))
+        await http.loseDeleteResponse()
+        await vpn.disconnect()
+        XCTAssertEqual(vpn.state, .disconnected)
+        let deletes = await http.deletes
+        XCTAssertEqual(deletes, 2) // One per lease, including the rejected method.
+        XCTAssertEqual(vpn.journal.events.last?.stage, "CLEANUP_REMOTE")
+        XCTAssertEqual(vpn.journal.events.last?.outcome, "SUCCESS")
+    }
+
+    func testPhoneJournalIsBoundedAndRedactsUnknownErrors() throws {
+        var journal = PhoneJournal()
+        for _ in 0..<105 {
+            journal.record("VERIFY", "FAILURE", attempt: UUID(), started: Date(), method: "private",
+                           session: nil, error: ClientError("private"))
+        }
+        XCTAssertEqual(journal.events.count, 100)
+        XCTAssertEqual(journal.dropped_events, 5)
+        XCTAssertFalse(String(decoding: try WireJSON.encode(journal), as: UTF8.self).contains("private"))
+    }
+
     @MainActor func testDisconnectDuringStartupStopsAndRevokesOnlyOnce() async throws {
         let http = VPNTransport(), driver = TestDriver()
         driver.deferStart = true

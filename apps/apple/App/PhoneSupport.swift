@@ -30,16 +30,8 @@ struct PhoneSupport: View {
         let image: SupportImage
     }
 
-    private var summary: String {
-        let os = ProcessInfo.processInfo.operatingSystemVersion
-        let server = model.backendVersion.flatMap(PhoneVersion.display) ?? "—"
-        return "PrettyLisaVPN \(model.version) · iOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)\n"
-            + "API \(server) · \(locale.language.languageCode?.identifier ?? "—") · \(model.profile?.plan ?? "—")\n"
-            + "VPN · " + L(HomeView(model: model).stateKey)
-    }
-    private var bodyText: String {
-        details.trimmingCharacters(in: .whitespacesAndNewlines) + (diagnostics ? "\n\n" + summary : "")
-    }
+    @State private var snapshot: PhoneDiagnostics?
+    private var bodyText: String { details.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var title: String { subject.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var valid: Bool {
@@ -69,6 +61,9 @@ struct PhoneSupport: View {
                 if model.busy { progress = notification.userInfo?["percent"] as? Int }
             }
         .task {
+            snapshot = PhoneDiagnostics(version: model.version, server: model.backendVersion.flatMap(PhoneVersion.display),
+                                        language: locale.language.languageCode?.identifier ?? "en",
+                                        plan: model.profile?.plan, coordinator: model.vpn)
             email = model.profile?.email ?? ""
             dirty = false
             await model.recoverSupport()
@@ -141,12 +136,15 @@ struct PhoneSupport: View {
         if diagnostics {
             Text(L("ios_summary_note")).font(PhoneStyle.font(13)).foregroundStyle(PhoneStyle.secondary)
             DisclosureGroup(L("dash_diagnostics_preview"), isExpanded: $preview) {
-                Text(summary).font(.footnote.monospaced()).textSelection(.enabled).padding(.top, 8)
+                ScrollView([.vertical, .horizontal]) {
+                    Text(verbatim: snapshot?.preview ?? "").font(.caption.monospaced()).textSelection(.enabled)
+                        .fixedSize().padding(8)
+                }.frame(height: 220).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
             }.tint(PhoneStyle.purple)
         }
         if bodyText.unicodeScalars.count > 4000 { Text(L("dash_description_limit")).foregroundStyle(PhoneStyle.danger) }
         Button(L("ui_send_to_support")) {
-            model.submitSupport(subject: title, description: bodyText, email: address, images: files.map(\.image))
+            model.submitSupport(subject: title, description: bodyText, email: address, images: files.map(\.image), diagnostics: diagnostics ? snapshot : nil)
         }.buttonStyle(PhoneActionStyle()).disabled(!valid || model.fixtures).accessibilityIdentifier("support-send")
     }
 
