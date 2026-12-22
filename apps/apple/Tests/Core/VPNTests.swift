@@ -24,6 +24,8 @@ actor VPNTransport: HTTPTransport {
     var deletes = 0
     var closed = false
     var loseCreateResponse = false
+    var loseDelete = false
+    func loseDeleteResponse() { loseDelete = true }
     var wrongEgress = false
     var quotaUnavailable = false
     func loseResponse() { loseCreateResponse = true }
@@ -41,7 +43,10 @@ actor VPNTransport: HTTPTransport {
             if loseCreateResponse { throw ClientError("TIMEOUT") }
             return (try leaseData(), 202)
         }
-        if request.httpMethod == "DELETE" { deletes += 1; closed = true }
+        if request.httpMethod == "DELETE" {
+            deletes += 1; closed = true
+            if loseDelete { throw ClientError("TIMEOUT") }
+        }
         if request.url!.path.hasSuffix("/probe") {
             return (Data((wrongEgress ? #"{"verified":false,"ip":"1.2.3.4"}"# : #"{"verified":true,"ip":"8.8.4.4"}"#).utf8), 200)
         }
@@ -96,7 +101,13 @@ final class VPNTests: XCTestCase {
         XCTAssertTrue(text.contains("\"outcome\":\"FAILURE\""))
         XCTAssertFalse(text.contains("8.8.4.4"))
         XCTAssertFalse(text.contains(testKey))
+        await http.loseDeleteResponse()
         await vpn.disconnect()
+        XCTAssertEqual(vpn.state, .disconnected)
+        let deletes = await http.deletes
+        XCTAssertEqual(deletes, 2) // One per lease, including the rejected method.
+        XCTAssertEqual(vpn.journal.events.last?.stage, "CLEANUP_REMOTE")
+        XCTAssertEqual(vpn.journal.events.last?.outcome, "SUCCESS")
     }
 
     func testPhoneJournalIsBoundedAndRedactsUnknownErrors() throws {

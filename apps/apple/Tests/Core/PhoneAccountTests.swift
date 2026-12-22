@@ -30,10 +30,12 @@ final class PhoneNetworkTests: XCTestCase {
 
 private actor AccountStub: HTTPTransport {
     var paths: [String] = []
+    var requests: [URLRequest] = []
     let rejection: String?
     init(_ rejection: String? = nil) { self.rejection = rejection }
 
     func send(_ request: URLRequest) async throws -> (Data, Int) {
+        requests.append(request)
         paths.append(request.url!.path)
         if paths.count == 1 { throw ClientError("TIMEOUT") }
         if let rejection {
@@ -114,6 +116,22 @@ final class PhoneAccountTests: XCTestCase {
         XCTAssertEqual(PhonePlan.label("PLATINUM"), "PLATINUM 💎")
     }
 
+    func testPhoneAdmissionRetryKeepsIdentityAndBody() async throws {
+        let stub = AccountStub()
+        let api = try API(base: URL(string: "https://api.test.prettylisavpn.com")!,
+                          transport: PhoneAccountTransport(upstream: stub))
+        let key = UUID().uuidString
+        let body = Data("{}".utf8)
+        _ = try await api.data("vpn/sessions", method: "POST", body: body, headers: ["Idempotency-Key": key])
+        let copies = await stub.requests
+        XCTAssertEqual(copies.count, 2)
+        for copy in copies {
+            XCTAssertEqual(copy.httpBody, body)
+            XCTAssertEqual(copy.value(forHTTPHeaderField: "Idempotency-Key"), key)
+            XCTAssertEqual(copy.timeoutInterval, 7)
+        }
+    }
+
     func testReadRetryIsScoped() async throws {
         for path in ["me", "vpn/countries", "vpn/sessions/current"] {
             let stub = AccountStub()
@@ -125,7 +143,7 @@ final class PhoneAccountTests: XCTestCase {
         }
         XCTAssertFalse(ClientError("TIMEOUT", status: 503).isTransportFailure)
         for (method, path) in [("POST", "auth/logout"), ("POST", "auth/request-otp"),
-                               ("DELETE", "vpn/sessions/current"), ("GET", "messages")] {
+                               ("POST", "vpn/sessions"), ("DELETE", "vpn/sessions/current"), ("GET", "messages")] {
             let stub = AccountStub()
             let api = try API(base: URL(string: "https://api.test.prettylisavpn.com")!,
                               transport: PhoneAccountTransport(upstream: stub))

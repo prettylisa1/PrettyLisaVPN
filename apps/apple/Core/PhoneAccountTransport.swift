@@ -4,7 +4,13 @@ import FoundationNetworking
 #endif
 
 /// Reuse the successful login connection for account reads on the same route.
-/// Tunnel operations and egress proofs always use a fresh connection.
+/// Session setup reuses the control connection. Proofs must use a fresh route.
+private func leaseRead(_ path: String) -> Bool {
+    guard path.hasPrefix("/vpn/sessions/") else { return false }
+    let id = String(path.dropFirst("/vpn/sessions/".count))
+    return id == "current" || UUID(uuidString: id) != nil
+}
+
 public final class PhoneAccountPool: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private final class Connection: @unchecked Sendable {
@@ -34,6 +40,7 @@ public final class PhoneAccountPool: HTTPTransport, @unchecked Sendable {
 
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
         guard let url = request.url, url.host == "api.test.prettylisavpn.com",
+              leaseRead(url.path) || url.path == "/vpn/sessions" ||
               ["/auth/request-otp", "/auth/verify-otp", "/auth/refresh", "/auth/logout",
                "/me", "/vpn/countries", "/billing/overview", "/devices", "/vpn/traffic/services", "/messages", "/devices/preferences/sync"].contains(url.path)
         else { return try await direct.send(request) }
@@ -60,9 +67,12 @@ public struct PhoneAccountTransport: HTTPTransport {
             return try await upstream.send(probe)
         }
         guard let url = original.url, url.host == "api.test.prettylisavpn.com",
-              original.httpMethod == "GET",
-              ["/me", "/vpn/countries", "/vpn/sessions/current"].contains(url.path)
+              APIFailoverTransport.replayable(original)
         else { return try await upstream.send(original) }
+        let read = original.httpMethod == "GET" && (leaseRead(url.path) || ["/me", "/vpn/countries"].contains(url.path))
+        // Reuse the exact body, public key and UUID. Never retry an unkeyed write.
+        let create = original.httpMethod == "POST" && url.path == "/vpn/sessions" && original.httpBody != nil
+        guard read || create else { return try await upstream.send(original) }
         var request = original
         request.timeoutInterval = min(original.timeoutInterval, 7)
         do {

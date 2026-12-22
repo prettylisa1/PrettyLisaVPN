@@ -273,29 +273,43 @@ public enum ConnectionState: Equatable, Sendable {
         checkTask = nil; checkID = nil
         await operation?.value
         operation = nil
-        log("CLEANUP_LOCAL", "STARTED")
         do {
             try await cleanup(accountChange: accountChange)
-            log("CLEANUP_LOCAL", "SUCCESS")
             state = .disconnected
-        }
-        catch { log("CLEANUP_LOCAL", "FAILURE", error); state = .failed((error as? ClientError)?.code ?? "CLEANUP_UNCONFIRMED") }
+        } catch { state = .failed((error as? ClientError)?.code ?? "CLEANUP_UNCONFIRMED") }
         stopping = false
         onChange?()
     }
     private func cleanup(accountChange: Bool = false) async throws {
         verifiedIP = nil
         let wasDown = localTunnelDown
-        try await driver.stop()
-        onLocalStop?()
+        log("CLEANUP_LOCAL", "STARTED")
+        do {
+            try await driver.stop()
+            log("CLEANUP_LOCAL", "SUCCESS")
+        } catch {
+            log("CLEANUP_LOCAL", "FAILURE", error)
+            throw error
+        }
+        if !wasDown || accountChange || stopping { onLocalStop?() }
         try Task.checkCancellation()
         // A phone with no VPN profile, operation or lease has nothing to revoke.
         // In particular, do not request an authenticated row before first login.
         if accountChange, wasDown, idleOnPhone { return }
         if accountChange, localTunnelDown, !(try await session.hasCredentials()) { return }
+        log("CLEANUP_REMOTE", "STARTED")
+        do {
+            try await cleanupRemote()
+            log("CLEANUP_REMOTE", "SUCCESS")
+        } catch {
+            log("CLEANUP_REMOTE", Task.isCancelled ? "CANCELLED" : "FAILURE", error)
+            throw error
+        }
+    }
+    private func cleanupRemote() async throws {
         var current = lease
         if current == nil { current = try await row("current") }
-        if current == nil && createUnconfirmed && stopping {
+        if current == nil && createUnconfirmed && (stopping || phoneVerification) {
             // The server may still be committing the canceled create request.
             try await Task.sleep(nanoseconds: 750_000_000)
             current = try await row("current")
@@ -307,9 +321,14 @@ public enum ConnectionState: Equatable, Sendable {
             // Keep a newly discovered lease until cleanup is confirmed, even if DELETE times out.
             lease = current
             if current.status != .REVOKING {
-                let response = try await session.request("vpn/sessions/" + path, method: "DELETE")
-                if let closed = try? WireJSON.decode(Lease.self, from: response),
-                   closed.id == current.id, closed.status == .CLOSED { lease = nil; return }
+                do {
+                    let response = try await session.request("vpn/sessions/" + path, method: "DELETE")
+                    if let closed = try? WireJSON.decode(Lease.self, from: response),
+                       closed.id == current.id, closed.status == .CLOSED { lease = nil; return }
+                } catch let error as ClientError where phoneVerification && error.isTransportFailure {
+                    // A missing response does not imply failure. Confirm via GET below, never replay DELETE.
+                    try Task.checkCancellation()
+                }
             }
             let limit = Date().addingTimeInterval(stopping ? disconnectPollWindow : 35)
             while Date() < limit {
