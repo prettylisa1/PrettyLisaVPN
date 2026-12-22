@@ -11,18 +11,19 @@ import ClientDownloads from "./ClientDownloads";
 import { loadCatalogs, type DownloadCatalogs } from "./downloads";
 import { clock, date, TIME_ZONE_LABEL } from "./time";
 import { selectionSummary } from "./summary";
-import { checkTotals, availabilityDescription, availabilityFill, availabilityNames as names, availabilityStates, combineAvailability, type AvailabilityStatus as Status, type CombinedHour } from "./availability";
+import { stabilityHistory, stabilityTotals, availabilityDescription, availabilityFill, availabilityNames as names, availabilityStates, combineAvailability, type AvailabilityStatus as Status, type AvailabilityHour, type CombinedHour } from "./availability";
 
 type Hour = { at: string; status: Status; modes: string[]; checks: number; measurements?: Measurement[] };
 type Observation = { status: Status; mode: string; code: string; observed_at: string; active_connections: number; authorized_connections: number; handshake_ok: boolean | null; dns_ok: boolean | null; https_ok: boolean | null; egress_ok: boolean | null; connection_ms: number | null; download_mbps: number | null; upload_mbps: number | null; cleanup_confirmed: boolean };
-type Node = { group?: Group; is_available_for_free?: boolean; id: string; name: string; country_code: string; configuration_state: string; quality: number; available: boolean; confidence: string; capacity: number; latest: Observation | null; latest_source_id: string | null; last_full_check_at: string | null; next_check_at: string | null; history: Hour[]; expected_hours: number; known_hours: number; successful_hours: number };
+type Node = { group?: Group; is_available_for_free?: boolean; id: string; name: string; country_code: string; configuration_state: string; rating_coverage?: number; quality: number; available: boolean; confidence: string; capacity: number; latest: Observation | null; latest_source_id: string | null; last_full_check_at: string | null; next_check_at: string | null; history: Hour[]; expected_hours: number; known_hours: number; successful_hours: number };
 type Counts = { total: number; pending: number; healthy: number; failed: number; unknown: number; running: number };
 type Snapshot = { generated_at: string; nodes: Node[]; overall: object; relay_checks?: Counts & { routes?: Counts } };
 const modes: Record<string, string> = { SYNTHETIC: "Межсерверная проверка", PASSIVE: "Действующие подключения", CONTROL: "Проверка управления" };
 const number = (value: number | null | undefined, digits = 0) => value == null ? "—" : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: digits }).format(value);
-const percent = (part: number, total: number) => total ? `${number(100 * part / total, 1)}%` : "—";
-function Timeline({ history, onSelect }: { history: (Hour | CombinedHour)[]; onSelect: (hour: Hour | CombinedHour) => void }) {
-  return <div className="timeline" aria-label="Почасовая история за неделю">{history.map((hour) => <button key={hour.at} className={`hour ${hour.status}`} style={{ background: availabilityFill(hour) }} title={`${date(hour.at)} ${TIME_ZONE_LABEL} · ${availabilityDescription(hour)} · проверок: ${hour.checks}`} aria-label={`${date(hour.at)} ${TIME_ZONE_LABEL}: ${availabilityDescription(hour)}`} onClick={() => onSelect(hour)} />)}</div>;
+const percent = (part: number, total: number) => total ? `${number(100 * part / total, 2)}%` : "—";
+function Timeline({ history, onSelect, stability = false }: { history: (AvailabilityHour | CombinedHour)[]; stability?: boolean; onSelect: (hour: AvailabilityHour | CombinedHour) => void }) {
+  const label = stability ? "Стабильность" : "Доступность";
+  return <><div className="stability-label">{label}<span>{stability ? "Зелёный — без повторов · оранжевый — после повтора" : "Зелёный — был хотя бы один успех"}</span></div><div className="timeline" aria-label={label}>{history.map((hour) => <button key={hour.at} className={`hour ${hour.status}`} style={{ background: availabilityFill(hour) }} title={`${label} · ${date(hour.at)} ${TIME_ZONE_LABEL} · ${availabilityDescription(hour)} · проверок: ${hour.checks}`} aria-label={`${label} · ${date(hour.at)} ${TIME_ZONE_LABEL}: ${availabilityDescription(hour)}`} onClick={() => onSelect(hour)} />)}</div></>;
 }
 function Proof({ label, value }: { label: string; value: boolean | null | undefined }) {
   return <span className={`proof ${value === true ? "yes" : value === false ? "no" : "unknown"}`}>{value === true ? <Check size={14} /> : value === false ? <X size={14} /> : <span>—</span>}{label}</span>;
@@ -56,7 +57,8 @@ export default function Dashboard() {
   const summary = selectionSummary(nodes);
   const relay = snapshot?.relay_checks?.routes;
   const known = nodes.reduce((sum, node) => sum + node.known_hours, 0), expected = nodes.reduce((sum, node) => sum + node.expected_hours, 0);
-  const checks = checkTotals(nodes);
+  const totals = stabilityTotals(nodes, snapshot?.generated_at ?? "");
+  const stable = combineAvailability(nodes.map(n => ({ history: stabilityHistory(n.history) })));
   const combined = combineAvailability(nodes);
   const newest = nodes.flatMap((node) => node.latest ? [node.latest] : []).sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0];
   return <>
@@ -80,29 +82,43 @@ export default function Dashboard() {
           {snapshot?.relay_checks && <p>По отдельным способам за час · успешно {snapshot.relay_checks.healthy} · ошибки {snapshot.relay_checks.failed} · без подтверждения {snapshot.relay_checks.unknown} · ожидаются {snapshot.relay_checks.pending}</p>}
         </details>
       </section>}
-      <section className="metrics" aria-label="Сводка доступности">
+      <section className="metrics current-fleet" aria-label="Сводка доступности">
         <article className="metric featured"><span>Доступно сейчас</span><strong>{snapshot ? nodes.filter((node) => node.available).length : "—"}<small> / {snapshot ? nodes.length : "—"}</small></strong><p>Серверов с подтверждением</p><ShieldCheck className="metric-icon" size={57} strokeWidth={1} /></article>
-        <article className="metric"><span>Успешность за неделю</span><strong>{snapshot ? percent(checks.passed, checks.total) : "—"}</strong><p>{checks.passed} из {checks.total} часовых оценок серверов</p></article>
         <article className="metric"><span>Покрытие наблюдениями</span><strong>{snapshot ? percent(known, expected) : "—"}</strong><p>{known} из {expected} завершённых часов</p></article>
         <article className="metric"><span>Последняя проверка</span><strong className="time">{newest ? clock(newest.observed_at) : "—"}</strong><p>{newest ? modes[newest.mode] : "Ожидаем первое наблюдение"}</p></article>
+      </section>
+      <section className="metrics" aria-label="Завершённые часы за неделю">
+        {([
+          ["Доступность", totals.available, "Хотя бы один успех"],
+          ["Без повторов", totals.immediate, "Сразу сработал один из способов"],
+          ["Полностью стабильные часы", totals.clean, "Все проверки успешны"],
+          ["Нет данных", totals.unknown, "Нет подтверждения"],
+        ] as const).map(([title, count, hint]) => <article key={title} className="metric">
+          <span>{title}</span><strong>{percent(count, totals.total)}</strong>
+          <p>{count} из {totals.total} · {hint}</p>
+        </article>)}
       </section>
       <section className="panel selection-summary" aria-label="Общие показатели выбранных серверов">
         <div><span>Медиана скорости ↓ / ↑</span><strong>{number(summary.download.value, 1)} / {number(summary.upload.value, 1)} <small>Мбит/с</small></strong><p>Данные: ↓ {summary.download.covered}/{nodes.length}, ↑ {summary.upload.covered}/{nodes.length} серверов</p></div>
         <div><span>Медиана рейтинга</span><strong>{number(summary.rating.value, 1)} <small>/ 100</small></strong><p>Данные: {summary.rating.covered}/{nodes.length} серверов</p></div>
         <div><span>Активные устройства — сумма</span><strong>{number(summary.active.value)}</strong><p>Данные: {summary.active.covered}/{summary.active.total} серверов FREE / PREMIUM{summary.active.covered < summary.active.total ? " · неполная выборка" : ""}</p></div>
       </section>
-      <section className="panel history-panel"><div className="section-title"><div><h2>{selected !== "all" ? "История сервера" : group === "all" ? "Общая история" : `История группы ${groupNames[group]}`}</h2><p>Один результат на сервер за час. Достаточно одной успешной прямой проверки WireGuard или другого протокола. Ошибки остальных способов не снижают рейтинг. Нажмите на час для подробностей.</p></div><span className="period">7 дней</span></div>
-        {combined.length ? <><div className="days">{combined.filter((_, i) => i % 24 === 0).map((hour) => <span key={hour.at}>{date(hour.at, false)}</span>)}</div><Timeline history={combined} onSelect={hour => setFocused({ at: hour.at })} /><div className="legend">{availabilityStates.map((status) => <span key={status}><i className={status} />{names[status]}</span>)}</div></> : <div className="empty"><Clock3 size={25} /><h3>{busy ? "Получаем историю…" : "История ещё не накоплена"}</h3><p>Новые серверы появятся после регистрации и настройки. Прошедшие часы не заполняются искусственно.</p></div>}
+      <details className="panel score-help"><summary>Как считаются стабильность и рейтинг</summary>
+        <p>Для каждого сервера смотрим первую проверку WireGuard и первую проверку группы других протоколов за час. Если любая из них успешна, повторы не нужны. При успехе только со следующей попытки час отмечен оранжевым. Полностью стабильный час требует успешных проверок всех настроенных групп без ошибок и пропусков.</p>
+        <p>Рейтинг за 24 часа даёт до 30 баллов за доступность, 20 за успех без повторов, 20 за свободную ёмкость, по 15 за время подключения и скорость. Свежие часы имеют больший вес. Без замера скорости результат из 85 баллов переводится на шкалу до 100. Это оценка межсерверных проверок.</p>
+      </details>
+      <section className="panel history-panel"><div className="section-title"><div><h2>{selected !== "all" ? "История сервера" : group === "all" ? "Общая история" : `История группы ${groupNames[group]}`}</h2><p>Одна оценка на сервер за час. Доли рассчитаны по завершённым часам с момента добавления сервера. Текущий час виден на графике. Нажмите на час для подробностей.</p></div><span className="period">7 дней</span></div>
+        {combined.length ? <><div className="days">{combined.filter((_, i) => i % 24 === 0).map((hour) => <span key={hour.at}>{date(hour.at, false)}</span>)}</div><Timeline history={combined} onSelect={hour => setFocused({ at: hour.at })} /><Timeline stability history={stable} onSelect={hour => setFocused({ at: hour.at })} /><div className="legend">{availabilityStates.map((status) => <span key={status}><i className={status} />{names[status]}</span>)}</div></> : <div className="empty"><Clock3 size={25} /><h3>{busy ? "Получаем историю…" : "История ещё не накоплена"}</h3><p>Новые серверы появятся после регистрации и настройки. Прошедшие часы не заполняются искусственно.</p></div>}
       </section>
       <ActiveUserSpeed plan={plan} key={`active-${group}-${selected}`} nodes={nodes} refreshKey={snapshot?.generated_at ?? null} />
       <HistoryChart key={`${group}-${selected}`} aggregate nodes={nodes} roster={snapshot?.nodes ?? []} end={snapshot?.generated_at ?? null} onSelect={setFocused} />
       {focused && !focused.nodeId && <HourDetails focus={focused} nodes={nodes} />}
       <section className="nodes-section"><div className="section-title"><h2>Серверы <span className="count">{nodes.length}</span></h2><span className="muted">Автообновление каждую минуту</span></div>
         {nodes.map((node) => <article className="panel node" key={node.id}>
-          <div className="node-heading"><div className="node-name"><span className="flag">{node.country_code === "DE" ? "🇩🇪" : node.country_code === "US" ? "🇺🇸" : node.country_code}</span><div><h3>{node.name}</h3><span>{groupNames[nodeGroup(node)]} · VPN · {node.country_code}</span></div></div><div className={`badge ${node.available ? "good" : "neutral"}`}>{node.available ? "Доступен" : node.confidence === "STALE" ? "Данные устарели" : node.latest?.status === "HEALTHY" ? "Недоступен для подключения" : node.latest ? names[node.latest.status] : "Ожидает проверки"}</div><div className="rating"><b>{node.quality}</b><span>рейтинг / 100</span></div></div>
+          <div className="node-heading"><div className="node-name"><span className="flag">{node.country_code === "DE" ? "🇩🇪" : node.country_code === "US" ? "🇺🇸" : node.country_code}</span><div><h3>{node.name}</h3><span>{groupNames[nodeGroup(node)]} · VPN · {node.country_code}</span></div></div><div className={`badge ${node.available ? "good" : "neutral"}`}>{node.available ? "Доступен" : node.confidence === "STALE" ? "Данные устарели" : node.latest?.status === "HEALTHY" ? "Недоступен для подключения" : node.latest ? names[node.latest.status] : "Ожидает проверки"}</div><div className="rating"><b>{node.quality}</b><span>рейтинг / 100{node.rating_coverage === 85 && " · без скорости"}</span></div></div>
           <div className="node-metrics"><div><span>Подключение</span><b>{number(node.latest?.connection_ms)} <small>мс</small></b></div><div><span>Скорость ↓ / ↑</span><b>{number(node.latest?.download_mbps, 1)} / {number(node.latest?.upload_mbps, 1)} <small>Мбит/с</small></b></div><div><span>Активные подключения</span><b>{number(node.latest?.active_connections)} <small>/ {node.capacity}</small></b></div><div><span>Следующая проверка</span><b className="date">{date(node.next_check_at)}</b></div></div>
           <div className="proofs"><span>{node.latest ? modes[node.latest.mode] : "Нет наблюдений"}</span><Proof label="Handshake" value={node.latest?.handshake_ok} /><Proof label="DNS" value={node.latest?.dns_ok} /><Proof label="HTTPS" value={node.latest?.https_ok} /><Proof label="Выходной IP" value={node.latest?.egress_ok} />{node.latest_source_id && <span>из {snapshot?.nodes.find((item) => item.id === node.latest_source_id)?.name ?? "другого узла"}</span>}</div>
-          <Timeline history={node.history} onSelect={hour => setFocused({ at: hour.at, nodeId: node.id })} /><div className="node-footer"><span>Полная проверка: {date(node.last_full_check_at)} {TIME_ZONE_LABEL}</span><code>{node.latest?.code ?? node.configuration_state}</code></div>
+          <Timeline history={node.history} onSelect={hour => setFocused({ at: hour.at, nodeId: node.id })} /><Timeline stability history={stabilityHistory(node.history)} onSelect={hour => setFocused({ at: hour.at, nodeId: node.id })} /><div className="node-footer"><span>Полная проверка: {date(node.last_full_check_at)} {TIME_ZONE_LABEL}</span><code>{node.latest?.code ?? node.configuration_state}</code></div>
           <HistoryChart nodes={[node]} roster={snapshot?.nodes ?? []} end={snapshot?.generated_at ?? null} onSelect={setFocused} />
           {focused?.nodeId === node.id && <HourDetails focus={focused} nodes={[node]} />}
         </article>)}
