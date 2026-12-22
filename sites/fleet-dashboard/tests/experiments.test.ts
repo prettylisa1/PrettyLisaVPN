@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  outcome,
+  sectionOf,
+  sectionFromHash,
+  kindOf,
   payload,
   assign,
   term,
@@ -77,4 +81,82 @@ test("preview assignments are independent of rollout and saved copies start inac
     term({ ...d.variants[0].packages[0], unit: "week", months: 2 }),
     "2 нед.",
   );
+});
+
+function offer(id: string, count = 1): Experiment {
+  return {
+    id,
+    published: "2026-01-01",
+    stopped: null,
+    stats: [],
+    codes: [],
+    days: [],
+    document: {
+      name: id,
+      starts: "2026-01-01",
+      ends: "",
+      countries: [],
+      audience: "all",
+      variants: Array.from({ length: count }, (_, i) => {
+        const arm = newArm(String.fromCharCode(65 + i));
+        arm.packages[0].RUB = 39900 + i;
+        arm.weight = 100 / count;
+        return arm;
+      }),
+    },
+  };
+}
+
+test("offer navigation separates one-arm legacy tariffs, promotions and history", () => {
+  const item = offer("legacy");
+  item.document.kind = "experiment";
+  assert.equal(sectionOf(item), "tariff");
+  item.document.kind = "promo";
+  assert.equal(sectionOf(item), "promo");
+  item.document.ends = "2026-01-03";
+  assert.equal(sectionOf(item, Date.parse("2026-01-03")), "archive");
+  item.published = null;
+  assert.equal(sectionOf(item), "promo");
+  item.stopped = "2026-01-04";
+  assert.equal(status(item), "Черновик закрыт");
+  assert.equal(sectionOf(item), "archive");
+  assert.equal(sectionOf(offer("test", 2)), "experiment");
+  assert.equal(sectionFromHash("#archive"), "archive");
+  assert.equal(sectionFromHash("#constructor"), "experiment");
+});
+
+test("rollout follows a published replacement, including a later identical tariff", () => {
+  const ab = offer("ab", 2),
+    tariff = offer("new");
+  ab.stopped = "2026-01-04";
+  tariff.document.replaces = ab.id;
+  tariff.document.variants[0].packages[0].RUB = 39901;
+  assert.equal(kindOf(tariff.document), "tariff");
+  assert.equal(outcome(ab, [ab, tariff])?.choice, "B");
+  assert.match(outcome(ab, [ab, tariff])!.summary, /нет оплат/);
+  tariff.stopped = "2026-01-05";
+  const restored = structuredClone(tariff);
+  restored.id = "restored";
+  restored.document.replaces = null;
+  restored.stopped = null;
+  assert.equal(outcome(ab, [tariff, restored])?.active?.id, "restored");
+  restored.document.variants[0].routes = ["MIR"];
+  assert.equal(outcome(ab, [tariff, restored])?.active, null);
+  tariff.published = null;
+  assert.equal(outcome(ab, [tariff])?.choice, null);
+});
+
+test("no inference from names, weight, unmatched terms or ambiguous variants", () => {
+  const ab = offer("ab", 2),
+    tariff = offer("B rollout");
+  assert.equal(outcome(ab, [tariff]), null);
+  ab.stopped = "2026-01-03";
+  assert.equal(outcome(ab, [tariff])?.choice, null);
+  tariff.document.replaces = ab.id;
+  tariff.document.variants[0].confirm_payment = true;
+  assert.equal(outcome(ab, [tariff])?.choice, null);
+  tariff.document.variants[0].confirm_payment = false;
+  ab.document.variants[1].packages[0].RUB = 39900;
+  assert.equal(outcome(ab, [tariff])?.choice, null);
+  assert.equal(outcome(tariff, [ab]), null);
 });

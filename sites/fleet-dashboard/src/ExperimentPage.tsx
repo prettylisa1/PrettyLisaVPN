@@ -2,6 +2,13 @@ import { useEffect, useState } from "react";
 import ReportNavigation from "./ReportNavigation";
 import { campaignRequest } from "./campaigns";
 import {
+  campaignLabel,
+  kindOf,
+  outcome,
+  sectionFromHash,
+  sectionOf,
+  sections,
+  type Section,
   payload,
   assign,
   term,
@@ -43,11 +50,35 @@ export default function Experiments() {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [updated, setUpdated] = useState("");
-  const selected = items.find((i) => i.id === id);
+  const [section, setSection] = useState(() => sectionFromHash(location.hash));
+  const now = Date.now();
+  const visible = items.filter((i) => sectionOf(i, now) === section);
+  const selected = visible.find((i) => i.id === id);
+  const results = new Map(visible.map((i) => [i.id, outcome(i, items, now)]));
+  const result = results.get(id);
+  function openSection(next: Section, itemId = "") {
+    if (location.hash !== "#" + next) history.pushState(null, "", "#" + next);
+    setSection(next);
+    select(itemId);
+  }
+  function show(item: Experiment) {
+    openSection(sectionOf(item), item.id);
+  }
+  useEffect(() => {
+    const sync = () => {
+      setSection(sectionFromHash(location.hash));
+      select("");
+    };
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   async function refresh() {
     try {
-      setItems(await campaignRequest<Experiment[]>("/commerce"));
+      const data = await campaignRequest<Experiment[]>("/commerce");
+      setItems(data);
       setUpdated(date(new Date().toISOString()));
+      setError("");
+      return data;
     } catch {
       setError("Не удалось обновить отчёт. Проверьте подключение.");
     }
@@ -79,7 +110,11 @@ export default function Experiments() {
           publish:
             "Опубликовать для выбранной аудитории" +
             (selected?.document.replaces ? " и остановить прошлую версию" : ""),
-          stop: "Остановить",
+          stop:
+            selected && kindOf(selected.document) === "tariff"
+              ? "Остановить тариф для его аудитории? Новые покупки по нему прекратятся. Тариф"
+              : "Остановить " +
+                (selected ? campaignLabel(selected.document) : "предложение"),
           preview: "Показать только проверяющим. Платежи реальные",
           end_preview: "Завершить проверку",
         }[action] +
@@ -95,15 +130,20 @@ export default function Experiments() {
     setBusy(true);
     setError("");
     try {
+      let target = id;
       if (action)
         await campaignRequest("/commerce/change", "POST", { id, action });
       else {
-        select(
-          await campaignRequest<string>("/commerce", "POST", payload(draft!)),
+        target = await campaignRequest<string>(
+          "/commerce",
+          "POST",
+          payload(draft!),
         );
         setDraft(null);
       }
-      await refresh();
+      const updatedItems = await refresh();
+      const changed = updatedItems?.find((i) => i.id === target);
+      if (changed) show(changed);
     } catch {
       setError(
         "Проверьте email, сроки, уникальность пакетов и кодов, сумму долей и способы оплаты. Изменение не подтверждено.",
@@ -136,8 +176,23 @@ export default function Experiments() {
       <main className="workspace product-analytics campaign-page">
         <ReportNavigation current="experiments" />
         <div className="section-title">
-          <h1>A/B-тесты</h1>
-          <button disabled={busy || !!draft} onClick={() => setDraft(fresh())}>
+          <h1>Тарифы и A/B-тесты</h1>
+          <button
+            disabled={busy || !!draft}
+            onClick={() => {
+              const next = fresh();
+              if (section === "experiment")
+                next.variants = ["A", "B"].map((name) => ({
+                  ...newArm(name),
+                  weight: 50,
+                }));
+
+              if (section === "tariff" || section === "promo")
+                next.kind = section;
+              if (section === "promo") next.variants[0].packages = [];
+              setDraft(next);
+            }}
+          >
             Создать предложение
           </button>
         </div>
@@ -148,19 +203,30 @@ export default function Experiments() {
         )}
         <section className="panel campaign-list">
           <div className="section-title">
-            <h2>Все предложения</h2>
+            <nav className="offer-sections" aria-label="Разделы предложений">
+              {(Object.keys(sections) as Section[]).map((key) => (
+                <button
+                  key={key}
+                  aria-pressed={section === key}
+                  onClick={() => openSection(key)}
+                >
+                  {sections[key]} ·{" "}
+                  {items.filter((i) => sectionOf(i, now) === key).length}
+                </button>
+              ))}
+            </nav>
             <button onClick={() => void refresh()}>Обновить статистику</button>
           </div>
           <p className="muted">
-            Обновлено {updated || "—"} GMT+3 · раз в минуту. Один вариант
-            действует как обычное предложение. Черновики скрыты от
-            пользователей.
+            Обновлено {updated || "—"} МСК · раз в минуту. Завершённые и
+            остановленные предложения находятся в архиве.
           </p>
           <div className="campaign-table">
             <table>
               <thead>
                 <tr>
                   <th>Название</th>
+                  <th>Тип</th>
                   <th>Статус</th>
                   <th>Начало / окончание</th>
                   <th>Варианты</th>
@@ -170,22 +236,32 @@ export default function Experiments() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((i) => (
+                {visible.map((i) => (
                   <tr key={i.id}>
                     <td>
-                      <button
-                        className="campaign-name"
-                        onClick={() => select(i.id)}
-                      >
+                      <button className="campaign-name" onClick={() => show(i)}>
                         {i.document.name}
                       </button>
                       {i.document.emails && (
                         <div>{emailScope(i.document.emails)}</div>
                       )}
                     </td>
-                    <td>{status(i)}</td>
+                    <td>{campaignLabel(i.document)}</td>
                     <td>
-                      {date(i.document.starts)} /{" "}
+                      {status(i, now)}
+                      {results.get(i.id)?.choice && (
+                        <div>Выбор · {results.get(i.id)?.choice}</div>
+                      )}
+                    </td>
+                    <td>
+                      {date(
+                        i.published &&
+                          Date.parse(i.published) >
+                            Date.parse(i.document.starts)
+                          ? i.published
+                          : i.document.starts,
+                      )}{" "}
+                      /{" "}
                       {i.stopped || i.document.ends
                         ? date(i.stopped ?? i.document.ends)
                         : "Бессрочно"}
@@ -199,13 +275,56 @@ export default function Experiments() {
               </tbody>
             </table>
           </div>
-          {updated && !items.length && (
-            <p>Предложений пока нет. Действуют обычные условия оплаты.</p>
+          {updated && !visible.length && (
+            <p>
+              В этом разделе пока нет предложений.{" "}
+              {section !== "archive" && (
+                <button onClick={() => openSection("archive")}>
+                  Открыть архив
+                </button>
+              )}
+            </p>
           )}
         </section>
         {selected && (
           <section className="panel campaign-list">
+            <p className="muted">
+              {campaignLabel(selected.document)} · {status(selected, now)}
+            </p>
             <h2>{selected.document.name}</h2>
+            {result && (
+              <div className="offer-outcome">
+                <h3>Итоги теста</h3>
+                <p>{result.summary}.</p>
+                <p>
+                  {result.choice
+                    ? "Выбран вариант " + result.choice
+                    : "Выбранный вариант не подтверждён"}
+                </p>
+                {result.tariff && (
+                  <p>
+                    Тариф после теста{" "}
+                    <button onClick={() => show(result.tariff!)}>
+                      {result.tariff.document.name}
+                    </button>
+                    {" · "}
+                    {status(result.tariff, now)}
+                  </p>
+                )}
+                {result.active && result.active.id !== result.tariff?.id && (
+                  <p>
+                    Сейчас действует тариф с теми же условиями оплаты{" "}
+                    <button onClick={() => show(result.active!)}>
+                      {result.active.document.name}
+                    </button>
+                  </p>
+                )}
+                <small>
+                  Показатели основаны на зарегистрированных показах. Прямая
+                  оплата из приложения может не попасть в отчёт.
+                </small>
+              </div>
+            )}
             {selected.document.emails ? (
               <details>
                 <summary>{emailScope(selected.document.emails)}</summary>
@@ -333,7 +452,14 @@ export default function Experiments() {
               {selected.document.traffic ?? 100}% аудитории
             </p>
             {selected.document.replaces && (
-              <button onClick={() => select(selected.document.replaces!)}>
+              <button
+                onClick={() => {
+                  const previous = items.find(
+                    (i) => i.id === selected.document.replaces,
+                  );
+                  if (previous) show(previous);
+                }}
+              >
                 Предыдущая версия
               </button>
             )}
@@ -397,7 +523,7 @@ export default function Experiments() {
               >
                 Создать копию
               </button>
-              {!selected.stopped && selected.published && (
+              {section !== "archive" && selected.published && (
                 <button
                   disabled={!!draft}
                   onClick={() =>
@@ -411,7 +537,7 @@ export default function Experiments() {
                   Редактировать с историей
                 </button>
               )}
-              {!selected.stopped &&
+              {section !== "archive" &&
                 !selected.published &&
                 !!Object.keys(selected.document.testers ?? {}).length && (
                   <button
@@ -429,7 +555,7 @@ export default function Experiments() {
                       : "Проверить на своих аккаунтах"}
                   </button>
                 )}
-              {!selected.stopped && (
+              {section !== "archive" && (
                 <button
                   disabled={busy}
                   onClick={() =>
@@ -469,8 +595,12 @@ export default function Experiments() {
                   }
                 >
                   <option value="experiment">A/B-тест</option>
-                  <option value="tariff">Тариф и пакеты</option>
-                  <option value="promo">Промокоды на базовый месяц</option>
+                  <option disabled={draft.variants.length > 1} value="tariff">
+                    Тариф и пакеты
+                  </option>
+                  <option disabled={draft.variants.length > 1} value="promo">
+                    Промокоды на базовый месяц
+                  </option>
                 </select>
               </label>
               <label>
