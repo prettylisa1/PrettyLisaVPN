@@ -32,6 +32,8 @@ export default defineConfig({
         const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
         if (manifest.version !== pkg.version)
           throw new Error("Extension version mismatch");
+        // The dashboard publisher verifies the literal brand on unpacked builds.
+        manifest.name = "PrettyLisaVPN";
         manifest.key =
           extensionKeys[
             backend === "https://api.test.prettylisavpn.com"
