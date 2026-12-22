@@ -287,9 +287,23 @@ test("all six client languages have complete UI, download instructions and four 
   assert.throws(() => routeFor("unknown"));
   assert.equal(escape('<script>"&'), "&lt;script&gt;&quot;&amp;");
 });
+test("gift selection follows platforms and preserves the account redemption route", () => {
+  const all = pages();
+  for (const language of languages) {
+    const home = all.get(routeFor(language));
+    const route = routeFor(language, "/gifts/");
+    assert.ok(home.indexOf('id="download"') < home.indexOf('href="' + route + '"'));
+    assert.ok(home.indexOf('href="' + route + '"') < home.indexOf('id="telegram-title"'));
+    const page = all.get(route);
+    assert.deepEqual([...page.matchAll(/name="term" value="(\d+)"/g)].map(m => m[1]), ["1","3","12","1200"]);
+    assert.ok(page.includes(escape(locales[language].gift.soon)));
+    assert.ok(page.includes(escape(locales[language].gift.redeem)));
+    assert.doesNotMatch(page, /data-buy|action=pay/);
+  }
+});
 test("home has five sections including database-backed prices, no launch notice and seven distinct platform pages", () => {
   const all = pages();
-  assert.equal(all.size, 102);
+  assert.equal(all.size, 108);
   for (const language of languages) {
     const html = all.get(routeFor(language));
     assert.equal((html.match(/<section /g) ?? []).length, 5);

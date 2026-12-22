@@ -150,6 +150,22 @@ try {
       await page.setViewportSize({ width, height: 1000 });
       await page.goto(origin + (language ? `/${language}/` : "/"));
       await reviewTelegram(page, output, language, width);
+      if ([320, 390, 1280].includes(width)) {
+        const card = page.locator(".gift-card");
+        if (!language) await card.screenshot({path: `${output}/gift-banner-${width}.png`});
+        await card.locator("a").click();
+        await page.locator(".gift-page").waitFor();
+        assert.equal(await page.locator(".gift-page input[name=term]").count(),4);
+        await page.locator(".gift-page label").last().click();
+        assert.equal(await page.locator(".gift-page input[name=term]:checked").inputValue(),"1200");
+        assert.match(await page.locator(".gift-page label").last().innerText(),/7[.,\s]*499/);
+        await page.locator(".gift-currency label").last().click();
+        assert.match(await page.locator(".gift-page label").last().innerText(),/100/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+        await page.locator(".gift-currency label").first().click();
+        if (!language) await page.locator(".gift-page").screenshot({path: `${output}/gift-choice-${width}.png`});
+        await page.goto(origin + (language ? `/${language}/` : "/"));
+      }
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       const signIn = page.locator(".header-login");
       assert.equal(await signIn.isVisible(), true);

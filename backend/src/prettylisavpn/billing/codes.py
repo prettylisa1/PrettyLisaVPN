@@ -78,21 +78,21 @@ class BillingCodes:
             raise BillingConflictError("CODE_RATE_LIMIT")
         if not redeem and not re.fullmatch(r"PLV-(?:[0-9A-F]{6}-){3}[0-9A-F]{6}", body.code):
             context = CheckoutContext(language=body.language, promo=body.code)
-            offer = await self.commerce.preview(
-                user,
-                Preview(
-                    code=body.code,
-                    language=body.language,
-                    source=body.source if not native else "",
-                    currency="RUB" if context.platega_available else "USD",
-                ),
+            preview = Preview(
+                code=body.code,
+                language=body.language,
+                source=body.source if not native else "",
+                currency="RUB" if context.platega_available else "USD",
             )
+            offer = await self.commerce.preview(user, preview)
             if offer:
                 return (
                     {"kind": "promo", "url": await self.web.handoff(user, context)}
                     if native
                     else {"kind": "promo", "offer": offer}
                 )
+            if await self.commerce.promo_expired(user, preview):
+                raise BillingConflictError("PROMO_EXPIRED")
         async with self.commerce.pg.session() as s, s.begin():
             if redeem:
                 await lock_renewal_delivery(s, user)
