@@ -5,6 +5,7 @@ import pytest
 from test_fleet import healthy, settings
 
 from prettylisavpn.fleet.availability import hourly_report, outcome
+from prettylisavpn.fleet.domain import server_quality
 from prettylisavpn.fleet.method_check_model import RelayCheckRecord
 from prettylisavpn.fleet.model import FleetObservationRecord
 from prettylisavpn.fleet.relay_checks import Matrix
@@ -66,3 +67,34 @@ def test_success_keeps_score_and_source_despite_later_failed_retries():
     chosen, details = hourly_report(rows, {"managed", "wireguard"}, NOW, 100, settings())
     assert chosen[0][1].status == "UNKNOWN"
     assert details[NOW]["quality"] is None
+
+
+def test_retry_discount_and_independent_first_attempts():
+    a = healthy(NOW, connection_ms=20, download_mbps=35, upload_mbps=35)
+    b = a.model_copy(update={"observed_at": NOW + timedelta(minutes=3)})
+    failure = a.model_copy(update={"status": "FAILED"})
+    rows = [
+        FleetObservationRecord(method="wireguard", data=failure.model_dump(), quality=0),
+        FleetObservationRecord(method="wireguard", data=b.model_dump(), quality=90),
+    ]
+
+    def report():
+        return hourly_report(rows, {"managed", "wireguard"}, NOW, 100, settings())[1][NOW]
+
+    assert not report()["first_pass"] and report()["quality"] == 80
+    rows[1].method = "managed"
+    assert report()["first_pass"] and not report()["clean"] and report()["quality"] == 100
+    rows[0].data = a.model_dump()
+    assert report()["clean"]
+    rows.pop()
+    assert not report()["clean"] and report()["first_pass"]
+
+
+def test_missing_speed_renormalizes_report_only():
+    item = healthy(NOW, connection_ms=100)
+    assert server_quality([item], 100, NOW)["quality"] == 85
+    rating = server_quality([item], 100, NOW, first_pass={NOW})
+    assert rating["quality"] == 100 and rating["rating_coverage"] == 85
+    assert server_quality([item], 100, NOW, first_pass=set())["quality"] == 76
+    measured = healthy(NOW, connection_ms=100, download_mbps=0, upload_mbps=0)
+    assert server_quality([measured], 100, NOW, first_pass={NOW})["quality"] == 85
