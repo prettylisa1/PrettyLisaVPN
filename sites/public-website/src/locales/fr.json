@@ -115,6 +115,20 @@
       "épinglez PrettyLisaVPN dans le menu des extensions. connectez-vous avec le code reçu par e-mail, puis lancez la connexion."
     ]
   },
+  "gift": {
+    "title": "offrez premium",
+    "description": "choisissez la durée d’accès à PrettyLisaVPN. le destinataire active la carte cadeau dans son compte.",
+    "action": "choisir une carte cadeau",
+    "duration": "durée du cadeau",
+    "month": "1 mois",
+    "quarter": "3 mois",
+    "year": "1 an",
+    "lifetime": "à vie ∞",
+    "monthly": "par mois",
+    "terms": "la durée commence à l’activation ou prolonge l’accès premium existant. aucun renouvellement automatique.",
+    "soon": "vente bientôt disponible",
+    "redeem": "déjà une carte cadeau ? activer dans mon compte"
+  },
   "telegram": {
     "title": "gardons le contact",
     "text": "les actualités de PrettyLisaVPN sur notre canal Telegram. abonnez-vous pour ne rien manquer.",

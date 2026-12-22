@@ -159,3 +159,59 @@ async def test_two_accounts_cannot_claim_the_same_gift(access_state):
     finally:
         async with pg.session() as s, s.begin():
             await s.execute(delete(UserRecord).where(UserRecord.id == second))
+
+
+async def test_expired_promo_is_scoped_to_environment_and_audience(access_state):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from sqlalchemy import text
+
+    from prettylisavpn.billing.commerce import Campaign, Commerce, Preview
+
+    _, pg, user, *_ = access_state
+    env = str(uuid4())
+    commerce = Commerce(pg, env)
+    now = datetime.now(UTC)
+    promo = Preview(code="OLD", language="ru")
+
+    async def create(end):
+        return await commerce.create(
+            Campaign.model_validate(
+                dict(
+                    kind="promo",
+                    name="expired",
+                    starts=now - timedelta(days=1),
+                    ends=end,
+                    languages=["ru"],
+                    variants=[
+                        dict(name="discount", weight=100, promos=[dict(code="OLD", percent=10)])
+                    ],
+                )
+            )
+        )
+
+    try:
+        old = await create(now)
+        assert not await commerce.promo_expired(user, promo)
+        async with pg.session() as s, s.begin():
+            await s.execute(
+                text("UPDATE commerce_campaigns SET published_at=now()-interval '1h' WHERE id=:id"),
+                dict(id=old),
+            )
+        assert await commerce.preview(user, promo) is None
+        assert await commerce.promo_expired(user, promo)
+        assert not await commerce.promo_expired(user, Preview(code="OLD", language="de"))
+        assert not await commerce.promo_expired(user, Preview(code="BAD", language="ru"))
+        assert not await Commerce(pg, env + "other").promo_expired(user, promo)
+        live = await create(None)
+        async with pg.session() as s, s.begin():
+            await s.execute(
+                text("UPDATE commerce_campaigns SET published_at=now() WHERE id=:id"), dict(id=live)
+            )
+        assert not await commerce.promo_expired(user, promo)
+    finally:
+        async with pg.session() as s, s.begin():
+            await s.execute(
+                text("DELETE FROM commerce_campaigns WHERE environment=:env"), dict(env=env)
+            )
