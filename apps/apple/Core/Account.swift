@@ -192,9 +192,9 @@ public struct SupportReport: Codable, Sendable {
     public let subject: String
     public let description: String
     public let reply_email: String
-    public let diagnostics: String?
-    public init(id: UUID, subject: String, description: String, email: String) {
-        request_id = id; self.subject = subject; self.description = description; reply_email = email; diagnostics = nil
+    public let diagnostics: PhoneDiagnostics?
+    public init(id: UUID, subject: String, description: String, email: String, diagnostics: PhoneDiagnostics? = nil) {
+        request_id = id; self.subject = subject; self.description = description; reply_email = email; self.diagnostics = diagnostics
     }
     public func multipart(images: [SupportImage]) throws -> (body: Data, contentType: String) {
         guard images.count <= 3, images.allSatisfy({ $0.data.count <= 5 * 1024 * 1024 }),
@@ -206,9 +206,9 @@ public struct SupportReport: Codable, Sendable {
         var body = Data()
         func append(_ value: String) { body.append(Data(value.utf8)) }
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"report\"\r\n\r\n")
-        // diagnostics:null is required by the shared API; Apple does not claim WINDOWS diagnostics.
+        // Explicit opt-out is required by the shared API.
         var object = try JSONSerialization.jsonObject(with: WireJSON.encode(self)) as! [String: Any]
-        object["diagnostics"] = NSNull()
+        if diagnostics == nil { object["diagnostics"] = NSNull() }
         body.append(try JSONSerialization.data(withJSONObject: object))
         append("\r\n")
         for (index, image) in images.enumerated() {

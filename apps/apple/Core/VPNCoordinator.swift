@@ -22,6 +22,32 @@ public enum ConnectionState: Equatable, Sendable {
     public var onChange: (() -> Void)?
     public var onAuthorizationLost: (() -> Void)?
     public var onLocalStop: (() -> Void)?
+    public private(set) var previousMethod: String?
+    public private(set) var currentMethod: String?
+    private(set) var journal = PhoneJournal()
+    private var journalKey: String?
+    private var attemptID = UUID()
+    private var started = Date()
+    public var phoneVerification = false
+
+    public func usePhoneJournal(owner: UUID?) {
+        let key = owner.map { "vpn-events-v4:" + $0.uuidString }
+        guard key != journalKey else { return }
+        if let journalKey { UserDefaults.standard.removeObject(forKey: journalKey) }
+        journalKey = key
+        journal = key.flatMap { UserDefaults.standard.data(forKey: $0) }
+            .flatMap { try? JSONDecoder().decode(PhoneJournal.self, from: $0) } ?? PhoneJournal()
+    }
+
+    private func log(_ stage: String, _ outcome: String, _ error: Error? = nil, timeout: Int? = nil) {
+        guard phoneVerification else { return }
+        journal.record(stage, outcome, attempt: attemptID, started: started, method: currentMethod ?? lease?.method,
+                       session: lease?.id, error: error, timeout: timeout)
+        if let journalKey, let data = try? WireJSON.encode(journal) {
+            UserDefaults.standard.set(data, forKey: journalKey)
+        }
+    }
+
     public var disconnectPollWindow: TimeInterval = 35
     public func inspectPhoneTunnel(stopRequested: Bool) async throws {
         try await driver.reload()
@@ -74,6 +100,9 @@ public enum ConnectionState: Equatable, Sendable {
               country.range(of: "^(AUTO|[A-Z]{2})$", options: .regularExpression) != nil else {
             state = .failed("INVALID_SELECTION"); return
         }
+        previousMethod = nil
+        currentMethod = nil
+        if phoneVerification { state = .connecting(methods[0]) }
         operation = Task {
             defer { operation = nil; onChange?() }
             do {
@@ -82,11 +111,16 @@ public enum ConnectionState: Equatable, Sendable {
                 var lastCode = "VPN_UNAVAILABLE"
                 for method in methods {
                     try Task.checkCancellation()
+                    previousMethod = currentMethod
+                    currentMethod = method
+                    attemptID = UUID(); started = Date()
+                    log("CONNECTION", "STARTED")
                     state = .connecting(method)
                     do {
                         try await attempt(country: country, method: method, routing: routing)
                         return
                     } catch {
+                        log("CONNECTION", Task.isCancelled ? "CANCELLED" : "FAILURE", error)
                         lastCode = (error as? ClientError)?.code ?? "CONNECTION_FAILED"
                         // Also discovers a peer whose POST response was lost; never allocate over an uncertain peer.
                         // Explicit disconnect owns cleanup once cancellation is requested.
@@ -110,6 +144,7 @@ public enum ConnectionState: Equatable, Sendable {
     }
     private func attempt(country: String, method: String, routing: RoutingPolicy) async throws {
         let keys = keyPair()
+        log("ADMISSION", "STARTED")
         createUnconfirmed = true
         let data = try await session.request("vpn/sessions", method: "POST", body: WireJSON.encode([
             "country": country, "method": method, "public_key": keys.publicKey, "traffic_mode": routing.mode.rawValue
@@ -117,6 +152,8 @@ public enum ConnectionState: Equatable, Sendable {
         lease = try WireJSON.decode(Lease.self, from: data)
         createUnconfirmed = false
         guard let identifier = lease?.id else { throw ClientError("INVALID_RESPONSE") }
+        log("ADMISSION", "SUCCESS")
+        log("PROVISIONING", "STARTED")
         let limit = Date().addingTimeInterval(65)
         while lease?.status == .PROVISIONING && Date() < limit {
             try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -124,20 +161,34 @@ public enum ConnectionState: Equatable, Sendable {
         }
         guard let ready = lease, ready.id == identifier, ready.method == method else { throw ClientError("VPN_SETUP_FAILED") }
         guard ready.status == .READY else { throw ClientError(ready.code ?? "VPN_SETUP_FAILED") }
+        log("PROVISIONING", "SUCCESS")
+        log("RUNTIME_START", "STARTED")
         let payload = try TunnelPayload.make(lease: ready, privateKey: keys.privateKey, apiBase: session.api.base, routing: routing)
         try Task.checkCancellation()
         try await driver.start(payload)
         try Task.checkCancellation()
-        state = .verifying
-        let end = Date().addingTimeInterval(35)
+        log("RUNTIME_START", "SUCCESS")
+        if !phoneVerification { state = .verifying }
+        let end = Date().addingTimeInterval(phoneVerification ? 20 : 35)
         var observedStart = false
         while Date() < end {
             try Task.checkCancellation()
             if driver.status != .down { observedStart = true }
             if driver.status == .up {
-                do { try await verify(ready); try Task.checkCancellation(); state = .connected(method); return }
-                catch let error as ClientError where error.terminal { throw error }
-                catch { }
+                if state != .verifying { state = .verifying }
+                log("VERIFY", "STARTED", timeout: 4000)
+                do {
+                    try await verify(ready)
+                    try Task.checkCancellation()
+                    log("VERIFY", "SUCCESS")
+                    log("CONNECTION", "SUCCESS")
+                    state = .connected(method)
+                    return
+                } catch let error as ClientError where error.terminal { throw error }
+                catch {
+                    try Task.checkCancellation()
+                    log("VERIFY", "FAILURE", error, timeout: 4000)
+                }
             }
             // startTunnel() submits an asynchronous OS request. A still-disconnected
             // status before the first transition is not evidence that startup failed.
@@ -185,7 +236,7 @@ public enum ConnectionState: Equatable, Sendable {
                 try await cleanup(); state = .disconnected; return
             }
             if driver.status == .reasserting { state = .reconnecting; return }
-            state = .verifying
+            if !phoneVerification || !state.protected { state = .verifying }
             try await verify(current)
             try Task.checkCancellation()
             state = .connected(current.method)
@@ -204,6 +255,7 @@ public enum ConnectionState: Equatable, Sendable {
     public func resetPhoneAccount() {
         guard localTunnelDown, !busy else { return }
         lease = nil
+        previousMethod = nil; currentMethod = nil
         verifiedIP = nil
         createUnconfirmed = false
         if state != .disconnected { state = .disconnected }
@@ -221,8 +273,13 @@ public enum ConnectionState: Equatable, Sendable {
         checkTask = nil; checkID = nil
         await operation?.value
         operation = nil
-        do { try await cleanup(accountChange: accountChange); state = .disconnected }
-        catch { state = .failed((error as? ClientError)?.code ?? "CLEANUP_UNCONFIRMED") }
+        log("CLEANUP_LOCAL", "STARTED")
+        do {
+            try await cleanup(accountChange: accountChange)
+            log("CLEANUP_LOCAL", "SUCCESS")
+            state = .disconnected
+        }
+        catch { log("CLEANUP_LOCAL", "FAILURE", error); state = .failed((error as? ClientError)?.code ?? "CLEANUP_UNCONFIRMED") }
         stopping = false
         onChange?()
     }

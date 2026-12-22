@@ -81,8 +81,18 @@ def test_windows_journal_has_strict_bounds_and_fixed_values():
             Report.model_validate(report(diagnostics=data))
 
 
-async def test_windows_journal_is_a_json_attachment_without_dumping_it_in_mail_body():
-    payload = report(diagnostics=windows_diagnostics())
+@pytest.mark.parametrize("platform", ["Windows", "iOS"])
+async def test_journal_is_a_json_attachment_without_dumping_it_in_mail_body(platform):
+    data = windows_diagnostics()
+    if platform == "iOS":
+        data.update(platform="IOS", os_version="26.7.0")
+        data.pop("connection_statistics", None)
+        data = Report.model_validate(report(diagnostics=data)).diagnostics.model_dump(mode="json")
+        leaked = json.loads(json.dumps(data))
+        leaked["logs"]["events"][0]["url"] = "forbidden"
+        with pytest.raises(ValidationError):
+            Report.model_validate(report(diagnostics=leaked))
+    payload = report(diagnostics=data)
     payload["account_email"] = "account@example.com"
     row = SupportRequestRecord(
         user_id=uuid4(), request_id=uuid4(), payload=payload, created_at=datetime.now(UTC)
@@ -91,7 +101,7 @@ async def test_windows_journal_is_a_json_attachment_without_dumping_it_in_mail_b
     await SupportSmtpMailer(transport).send(row, [])
     message = transport.send.call_args.args[0]
     text = message.get_body(preferencelist=("plain",)).get_content()
-    assert "Windows" in text and "Account email: account@example.com" in text
+    assert platform in text and "Account email: account@example.com" in text
     assert "VPN_DNS_TIMEOUT" not in text
     attachment = list(message.iter_attachments())[0]
     assert attachment.get_filename() == "diagnostics.json"

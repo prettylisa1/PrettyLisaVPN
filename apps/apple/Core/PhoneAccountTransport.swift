@@ -53,6 +53,12 @@ public struct PhoneAccountTransport: HTTPTransport {
 
     public func send(_ original: URLRequest) async throws -> (Data, Int) {
         try Task.checkCancellation()
+        if original.httpMethod == "GET", let path = original.url?.path,
+           path.hasPrefix("/vpn/sessions/"), path.hasSuffix("/probe") {
+            var probe = original
+            probe.timeoutInterval = min(original.timeoutInterval, 4)
+            return try await upstream.send(probe)
+        }
         guard let url = original.url, url.host == "api.test.prettylisavpn.com",
               original.httpMethod == "GET",
               ["/me", "/vpn/countries", "/vpn/sessions/current"].contains(url.path)

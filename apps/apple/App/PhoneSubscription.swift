@@ -27,37 +27,44 @@ struct PhoneSubscription: View {
 
     var body: some View {
         PhonePage(title: L("ui_subscription")) {
-            if !packages.isEmpty {
-                PackagePicker(cards: packages, context: context, renew: renew, paymentDisabled: disabled) {
-                    portal(card: $0)
-                }.disabled(model.busy)
-            }
-            if let billing = model.billing, let paid = billing.paid_until,
-               ["PREMIUM", "PLATINUM"].contains(plan), billing.status != "EXPIRED" {
-                if packages.isEmpty && billing.lifetime != true { purchase }
-                GiftEntry(model: model, billing: billing)
-                access(billing, paid: paid)
+            if model.waitingForPage {
+                PhonePageLoader()
+            } else if model.pageLoad.failed || model.billing == nil {
+                PhoneLoadFailure(model: model)
             } else {
-                if packages.isEmpty { premium }
-                if let billing = model.billing { GiftEntry(model: model, billing: billing) }
-                Text(L("ui_your_plan") + " · " + PhonePlan.label(plan))
-                    .font(PhoneStyle.font(14, .medium)).foregroundStyle(PhoneStyle.card)
-            }
-            if plan != "PREMIUM" {
-                tier(demo: false)
-                tier(demo: true)
-            }
-            if let billing = model.billing {
-                if billing.payment_method != nil || billing.auto_renew { payment(billing) }
-                if billing.pending_operation_id != nil {
-                    Button(L("billing_portal")) { portal() }.buttonStyle(PhoneActionStyle())
-                        .disabled(model.busy || model.fixtures)
-                }
-            } else {
-                Button(L("ui_retry")) { Task { await model.loadPage() } }
-                    .buttonStyle(PhoneActionStyle()).disabled(model.busy)
+                subscriptionContent
             }
         }.refreshable { await model.loadPage() }
+    }
+
+    @ViewBuilder private var subscriptionContent: some View {
+        if !packages.isEmpty {
+            PackagePicker(cards: packages, context: context, renew: renew, paymentDisabled: disabled) {
+                portal(card: $0)
+            }.disabled(model.busy)
+        }
+        if let billing = model.billing, let paid = billing.paid_until,
+           ["PREMIUM", "PLATINUM"].contains(plan), billing.status != "EXPIRED" {
+            if packages.isEmpty && billing.lifetime != true { purchase }
+            GiftEntry(model: model, billing: billing)
+            access(billing, paid: paid)
+        } else {
+            if packages.isEmpty { premium }
+            if let billing = model.billing { GiftEntry(model: model, billing: billing) }
+            Text(L("ui_your_plan") + " · " + PhonePlan.label(plan))
+                .font(PhoneStyle.font(14, .medium)).foregroundStyle(PhoneStyle.card)
+        }
+        if plan != "PREMIUM" {
+            tier(demo: false)
+            tier(demo: true)
+        }
+        if let billing = model.billing {
+            if billing.payment_method != nil || billing.auto_renew { payment(billing) }
+            if billing.pending_operation_id != nil {
+                Button(L("billing_portal")) { portal() }.buttonStyle(PhoneActionStyle())
+                    .disabled(model.busy || model.fixtures)
+            }
+        }
     }
 
     private var purchase: some View {

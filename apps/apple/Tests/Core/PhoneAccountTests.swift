@@ -4,6 +4,30 @@ import XCTest
 import FoundationNetworking
 #endif
 
+private struct PhoneProbeStub: HTTPTransport {
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        if request.url?.path.hasSuffix("/probe") == true {
+            XCTAssertEqual(request.timeoutInterval, 4)
+            return (Data(), 200)
+        }
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(request.timeoutInterval, 5)
+        if request.url?.host == "ipwho.is" { return (Data(), 503) }
+        return (Data(#"{"ip":"192.0.2.1","country":"DE","city":"Berlin"}"#.utf8), 200)
+    }
+}
+
+final class PhoneNetworkTests: XCTestCase {
+    func testPhoneBudgetsAndPublicRegionFallback() async throws {
+        let transport = PhoneAccountTransport(upstream: PhoneProbeStub())
+        _ = try await transport.send(URLRequest(url: URL(string: "https://example.com/vpn/sessions/id/probe")!))
+        let region = await PhoneRegion.lookup(using: transport)
+        XCTAssertEqual(region?.country, "DE")
+        XCTAssertEqual(region?.city, "Berlin")
+        XCTAssertEqual(region?.ip, "192.0.2.1")
+    }
+}
+
 private actor AccountStub: HTTPTransport {
     var paths: [String] = []
     let rejection: String?
