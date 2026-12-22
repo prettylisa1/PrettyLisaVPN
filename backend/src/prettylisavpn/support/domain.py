@@ -235,6 +235,13 @@ class WindowsDiagnostics(DiagnosticContext):
 WindowsSupport = Annotated[Diagnostics | WindowsDiagnostics, Field(discriminator="schema_version")]
 
 
+class IOSDiagnostics(DiagnosticContext):
+    schema_version: Literal[4]
+    platform: Literal["IOS"]
+    os_version: Version
+    logs: WindowsLog
+
+
 class ChromeEvent(StrictModel):
     at: datetime
     phase: Literal[
@@ -279,7 +286,8 @@ class Report(StrictModel):
     reply_email: EmailStr = Field(max_length=254)
     diagnostics: (
         Annotated[
-            WindowsSupport | AndroidDiagnostics | ChromeDiagnostics, Field(discriminator="platform")
+            WindowsSupport | AndroidDiagnostics | ChromeDiagnostics | IOSDiagnostics,
+            Field(discriminator="platform"),
         ]
         | None
     )

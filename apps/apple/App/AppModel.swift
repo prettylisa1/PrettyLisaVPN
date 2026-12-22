@@ -9,7 +9,55 @@ import PrettyLisaCore
         var key: String { ["home": "home", "subscription": "ui_subscription", "devices": "ui_devices", "messages": "ui_account_messages", "support": "ui_help_and_support", "settings": "settings", "about": "about"][rawValue]! }
         var icon: String { ["home": "shield.lefthalf.filled", "subscription": "creditcard", "devices": "desktopcomputer.and.iphone", "messages": "envelope", "support": "questionmark.bubble", "settings": "gearshape", "about": "info.circle"][rawValue]! }
     }
-    @Published var page: Page = .home
+    @Published var page: Page = .home {
+        didSet {
+            #if os(iOS)
+            if oldValue != page {
+                pageRequest?.cancel()
+                pageLoad = PhonePageLoad()
+            }
+            #endif
+        }
+    }
+    #if os(iOS)
+    @Published private(set) var pageLoad = PhonePageLoad()
+    private var pageRequest: Task<Void, Never>?
+    var waitingForPage: Bool { !fixtures && pageLoad.waiting }
+
+    private func loadPhonePage(_ target: Page) async {
+        pageRequest?.cancel()
+        let id = pageLoad.begin()
+        let epoch = messageEpoch
+        let request = Task {
+            do {
+                try Task.checkCancellation()
+                if target == .devices {
+                    try await activateDevice()
+                    try Task.checkCancellation()
+                    let value = try WireJSON.decode([Device].self, from: await session.request("devices"))
+                    guard epoch == messageEpoch, !Task.isCancelled, pageLoad.finish(id) else { return }
+                    devices = value
+                } else {
+                    let value = try WireJSON.decode(BillingOverview.self, from: await session.request("billing/overview"))
+                    try value.validate()
+                    guard epoch == messageEpoch, !Task.isCancelled, pageLoad.finish(id) else { return }
+                    billing = value
+                }
+            } catch {
+                guard epoch == messageEpoch, !Task.isCancelled else { return }
+                guard pageLoad.finish(id, failed: true) else { return }
+                if (error as? ClientError)?.terminal == true { handle(error) }
+            }
+        }
+        pageRequest = request
+        let timer = Task {
+            try await Task.sleep(nanoseconds: 10_000_000_000)
+            if pageLoad.finish(id, failed: true) { request.cancel() }
+        }
+        await request.value
+        timer.cancel()
+    }
+    #endif
     @Published var profile: Profile?
     @Published var countries: Countries?
     @Published var devices: [Device] = []
@@ -113,6 +161,7 @@ import PrettyLisaCore
         #endif
         if let saved = UserDefaults.standard.stringArray(forKey: "methods"), !saved.isEmpty, saved.allSatisfy(Methods.all.contains) { methods = saved }
         #if os(iOS)
+        vpn.phoneVerification = true
         vpn.disconnectPollWindow = 6
         vpn.onLocalStop = { [weak self] in self?.accountPool.reset() }
         #endif
@@ -258,6 +307,7 @@ import PrettyLisaCore
         // requests cannot take the session gate ahead of the country picker.
         guard !signingOut else { throw CancellationError() }
         if profile?.id != current.id {
+            vpn.usePhoneJournal(owner: current.id)
             traffic = try PhoneTrafficStore(owner: current.id).load(restoring: restoring)
         }
         #else
@@ -276,7 +326,7 @@ import PrettyLisaCore
         } catch let failure as ClientError where failure.isTransportFailure {
             #if os(iOS)
             guard !Task.isCancelled, epoch == messageEpoch else { throw CancellationError() }
-            homeUnavailable = true
+            homeUnavailable = !vpn.busy && vpn.localTunnelDown
             profile = current
             #else
             throw failure
@@ -285,7 +335,7 @@ import PrettyLisaCore
     }
     func loadMessages() async {
         #if os(iOS)
-        guard !signingOut else { return }
+        guard !signingOut, !vpn.busy else { return }
         #endif
         messageNow = Date()
         guard profile != nil, !needsSignIn, !deviceLimited, !fixtures, !messagesLoading,
@@ -322,6 +372,12 @@ import PrettyLisaCore
         guard profile != nil, !fixtures, !Task.isCancelled else { return }
         let epoch = messageEpoch
         if deviceLimited && ![.home, .devices, .settings].contains(page) { page = .home; return }
+        #if os(iOS)
+        if page == .devices || page == .subscription {
+            await loadPhonePage(page)
+            return
+        }
+        #endif
         do {
             switch page {
             case .devices:
@@ -334,13 +390,19 @@ import PrettyLisaCore
                 try value.validate()
                 guard epoch == messageEpoch, !Task.isCancelled else { return }
                 billing = value
-            case .home: try await refresh(); await reconcileIfAllowed()
+            case .home:
+                #if os(iOS)
+                guard !vpn.busy else { return }
+                #endif
+                try await refresh()
+                await reconcileIfAllowed()
             default: break
             }
         } catch {
             guard epoch == messageEpoch, !Task.isCancelled else { return }
             #if os(iOS)
             if page == .home, (error as? ClientError)?.isTransportFailure == true {
+                guard !vpn.busy, vpn.localTunnelDown else { return }
                 homeUnavailable = true
                 return
             }
@@ -407,7 +469,7 @@ import PrettyLisaCore
 
     func syncPreferences() async {
         #if os(iOS)
-        guard !signingOut else { return }
+        guard !signingOut, !vpn.busy else { return }
         #endif
         guard let owner = profile?.id, !fixtures, !simulation, !deviceLimited, !needsSignIn else { return }
         let local = traffic
@@ -444,6 +506,7 @@ import PrettyLisaCore
     func connect() {
         guard !deviceLimited else { return }
         #if os(iOS)
+        homeUnavailable = false
         guard !stopPending || fixtures else { error = "CLEANUP_UNCONFIRMED"; return }
         #endif
         if simulation {
@@ -588,6 +651,11 @@ import PrettyLisaCore
     private func resetAccount() {
         messageEpoch += 1; messageVisit = MessageVisit(); messagesLoaded = false
         messagesLoading = false; messageAttempt = .distantPast; messageError = false; messageBusy = false
+        #if os(iOS)
+        pageRequest?.cancel()
+        pageLoad = PhonePageLoad()
+        vpn.usePhoneJournal(owner: nil)
+        #endif
         profile = nil; billing = nil; devices = []; messages = []; countries = nil
         supportRequest = nil; supportImages = []; supportReceipt = nil; supportFrozen = false
         #if os(iOS)
@@ -649,12 +717,12 @@ import PrettyLisaCore
             }
         }
     }
-    func submitSupport(subject: String, description: String, email: String, images: [SupportImage]) {
+    func submitSupport(subject: String, description: String, email: String, images: [SupportImage], diagnostics: PhoneDiagnostics? = nil) {
         guard !deviceLimited else { return }
         guard !fixtures else { error = "FIXTURE_NO_VPN"; return }
         perform {
             if self.supportRequest == nil {
-                let report = SupportReport(id: UUID(), subject: subject, description: description, email: email)
+                let report = SupportReport(id: UUID(), subject: subject, description: description, email: email, diagnostics: diagnostics)
                 _ = try report.multipart(images: images)
                 let saved = SupportJournal(report: report, images: images)
                 // Account-scoped journal survives lost responses and restarts; only its key is in Keychain.
