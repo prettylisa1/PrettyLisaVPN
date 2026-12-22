@@ -99,6 +99,27 @@ const overview = () => ({
 });
 try {
   await reviewGoogleTag(browser, origin);
+  const giftTest = await browser.newPage();
+  const purchases = [];
+  await giftTest.route("**/api/web/billing/overview", route => route.fulfill({json:{account_id:account}}));
+  await giftTest.route("**/api/web/billing/gifts", route => {
+    purchases.push(route.request().postDataJSON());
+    return route.fulfill({json:{order_id:operationID,months:1200,state:"PENDING",redirect:"https://provider.invalid/gift"}});
+  });
+  await giftTest.route("https://provider.invalid/gift", route => route.fulfill({body:"SBP"}));
+  await giftTest.route("**/api/web/billing/gifts/" + operationID,
+    route => route.fulfill({json:{order_id:operationID,months:1200,state:"SENT"}}));
+  await giftTest.goto(origin + "/gifts/");
+  await giftTest.locator("input[name=term][value='1200']").check();
+  await giftTest.locator("#gift-email").fill("gift@example.com");
+  await giftTest.locator("[data-gifts] button").click();
+  await giftTest.waitForURL("https://provider.invalid/gift");
+  assert.equal(purchases[0].amount_minor,749900);
+  assert.equal(purchases[0].recipient,"gift@example.com");
+  await giftTest.goto(origin + "/gifts/?order=" + operationID);
+  await giftTest.getByText("сертификат отправлен на указанный email").waitFor();
+  assert.equal(purchases.length,1);
+  await giftTest.close();
   await reviewFreshCheckout(browser, origin);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 1000 },
@@ -156,11 +177,11 @@ try {
         await card.locator("a").click();
         await page.locator(".gift-page").waitFor();
         assert.equal(await page.locator(".gift-page input[name=term]").count(),4);
-        await page.locator(".gift-page label").last().click();
+        await page.locator(".gift-page fieldset label").last().click();
         assert.equal(await page.locator(".gift-page input[name=term]:checked").inputValue(),"1200");
-        assert.match(await page.locator(".gift-page label").last().innerText(),/7[.,\s]*499/);
+        assert.match(await page.locator(".gift-page fieldset label").last().innerText(),/7[.,\s]*499/);
         await page.locator(".gift-currency label").last().click();
-        assert.match(await page.locator(".gift-page label").last().innerText(),/100/);
+        assert.match(await page.locator(".gift-page fieldset label").last().innerText(),/100/);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
         await page.locator(".gift-currency label").first().click();
         if (!language) await page.locator(".gift-page").screenshot({path: `${output}/gift-choice-${width}.png`});

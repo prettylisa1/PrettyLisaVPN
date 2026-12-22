@@ -96,7 +96,7 @@ function shell(lang, route, content) {
   const t = locales[lang],
     home = routeFor(lang);
   const localizedRoute = routeFor(lang, route);
-  const publicAnalytics = !/^\/(account|payment)(\/|$)/.test(route);
+  const publicAnalytics = !/^\/(account|payment|gifts)(\/|$)/.test(route);
   const metrikaScript = publicAnalytics
     ? '<script src="/assets/yandex-metrika.js"></script>'
     : "";
@@ -130,7 +130,7 @@ function paymentNotice(lang) {
 }
 function giftPage(lang) {
   const { gift, nav } = locales[lang];
-  // Preview of the testing tariff. These display amounts cannot start a payment.
+  // RUB quotes are verified by the server before checkout.
   const offers = [
     [gift.month, 1, [399, 499], [4.99, 7]],
     [gift.quarter, 3, [999, 1497], [11.99, 21]],
@@ -155,14 +155,21 @@ function giftPage(lang) {
     });
     const details = prices.map(p=>`<span data-gift-price="${p.currency}">${p.old}${p.price}</span>`).join("");
     const rates = prices.map(p=>`<b data-gift-price="${p.currency}">${p.rate}</b>`).join("");
-    return `<label><input type="radio" name="term" value="${months}"${months === 12 ? " checked" : ""}><span><strong>${text(label)}</strong>${details}</span>${rates}</label>`;
+    return `<label><input type="radio" name="term" value="${months}" data-minor="${Math.round(rub[0]*100)}"${months === 12 ? " checked" : ""}><span><strong>${text(label)}</strong>${details}</span>${rates}</label>`;
   }).join("");
   return shell(lang, "/gifts/", `<article class="gift-page wrap">
     <a class="back" href="${routeFor(lang)}">${text(nav.home)}</a>
     <h1>${text(gift.title)}</h1><p>${text(gift.terms)}</p>
     <div class="gift-currency">${picker}</div>
     <fieldset class="portal-packages"><legend>${text(gift.duration)}</legend><div class="package-rows">${rows}</div></fieldset>
-    <p class="gift-notice">${text(gift.soon)}</p>
+    <form data-gifts="${escape(JSON.stringify(gift))}" class="ym-disable-keys">
+      <div hidden>
+        <label for="gift-email">${text(gift.email)}</label>
+        <input id="gift-email" type="email" required maxlength="254" autocomplete="email">
+      </div>
+      <button class="button" type="submit" disabled>${text(gift.login)}</button>
+      <p class="gift-notice" role="status" aria-live="polite"></p>
+    </form>
     <a class="text-link" href="${routeFor(lang, "/account/")}">${text(gift.redeem)}</a>
   </article>`);
 }

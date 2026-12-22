@@ -15,7 +15,8 @@ from prettylisavpn.billing.checkout_context import CheckoutContext
 from prettylisavpn.billing.codes import BillingCodes, CodeInput
 from prettylisavpn.billing.commerce import Commerce, Preview
 from prettylisavpn.billing.domain import Overview
-from prettylisavpn.billing.operations import BillingOperationsService
+from prettylisavpn.billing.gift_orders import GiftOrders, Purchase, Status
+from prettylisavpn.billing.operations import BillingDisabledError, BillingOperationsService
 from prettylisavpn.billing.operations_domain import BillingCommand, BillingOperation
 from prettylisavpn.billing.renewals import BillingRenewals
 from prettylisavpn.billing.router import BillingRoute
@@ -280,3 +281,24 @@ async def web_redeem_code(
     return await cast(BillingCodes, request.app.state.billing_codes).check(
         user, body, redeem=True, native=False
     )
+
+
+def gifts(request: Request) -> GiftOrders:
+    orders = getattr(request.app.state, "gift_orders", None)
+    if not isinstance(orders, GiftOrders):
+        raise BillingDisabledError
+    return orders
+
+
+@router.post("/gifts")
+async def start_gift(
+    body: Purchase, request: Request, user: Annotated[UUID, Depends(identity)]
+) -> Status:
+    return await gifts(request).start(user, body)
+
+
+@router.get("/gifts/{order_id}")
+async def gift_status(
+    order_id: UUID, request: Request, user: Annotated[UUID, Depends(identity)]
+) -> Status:
+    return await gifts(request).get(user, order_id)

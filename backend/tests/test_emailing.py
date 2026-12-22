@@ -211,3 +211,22 @@ async def test_payments_mailbox_is_separate_and_missing_secret_never_uses_auth(m
     assert "payments@prettylisavpn.com" in message["From"]
     assert send.call_args.kwargs["sender"] == "payments@prettylisavpn.com"
     assert settings.email_smtp_username == "auth@prettylisavpn.com"
+
+    from uuid import uuid4
+
+    identity = uuid4()
+    await provider.send(
+        OutboundEmail(
+            recipient="gift@example.com",
+            subject="PrettyLisaVPN",
+            text_body="gift",
+            html_body="<p>gift</p>",
+            certificate_pdf=b"%PDF",
+            certificate_id=identity,
+        )
+    )
+    message = send.call_args.args[0]
+    assert message["Message-ID"] == f"<gift-{identity}@prettylisavpn.com>"
+    (attachment,) = message.iter_attachments()
+    assert attachment.get_content_type() == "application/pdf"
+    assert attachment.get_content() == b"%PDF"
