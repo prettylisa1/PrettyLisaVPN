@@ -51,9 +51,20 @@ def hourly_report(
         groups[item.observed_at.replace(minute=0, second=0, microsecond=0)].append((row, item))
     chosen: list[Sample] = []
     details: dict[datetime, dict[str, Any]] = {}
+    first_pass: set[datetime] = set()
     for hour, samples in groups.items():
         row, item = representative(samples, expected)
         chosen.append((row, item))
+        # Samples arrive chronologically. Managed probes rotate protocols but
+        # only the engine name is persisted, so use the first per engine.
+        initial: dict[str, str] = {}
+        for record, observation in samples:
+            initial.setdefault(record.method, observation.status)
+        immediate = "HEALTHY" in initial.values()
+        if immediate:
+            first_pass.add(item.observed_at)
+        clean = expected.issubset(initial) and all(x.status == "HEALTHY" for _, x in samples)
+        details[hour] = {"first_pass": immediate, "clean": clean}
         if hour < start:
             continue
         score = None
@@ -62,11 +73,13 @@ def hourly_report(
                 [x for _, x in chosen[-25:]],
                 capacity,
                 item.observed_at,
+                first_pass=first_pass,
                 speed_target_mbps=settings.fleet_speed_target_mbps,
                 connection_target_ms=settings.fleet_connection_target_ms,
                 quality_weights=settings.fleet_quality_weights,
             )["quality"]
         details[hour] = {
+            **details[hour],
             "quality": score,
             "method": row.method,
             "attempts": [

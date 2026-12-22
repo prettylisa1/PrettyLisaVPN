@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkTotals, availabilityDescription, availabilityFill, combineAvailability, type AvailabilityHour, type AvailabilityStatus } from "../src/availability.ts";
+import { stabilityHistory, stabilityTotals, checkTotals, availabilityDescription, availabilityFill, combineAvailability, type AvailabilityHour, type AvailabilityStatus } from "../src/availability.ts";
 
 const at = "2026-11-06T10:00:00Z";
 const hour = (status: AvailabilityStatus, time = at, checks = 1): AvailabilityHour => ({ at: time, status, checks, modes: ["SYNTHETIC"] });
@@ -80,4 +80,17 @@ test("one server-hour stays healthy despite failed diagnostic attempts", () => {
   assert.equal(combined.counts.HEALTHY,1);
   assert.equal(combined.counts.FAILED,0);
   assert.deepEqual(checkTotals([{history,known_hours:1,successful_hours:1}]),{passed:1,total:1});
+});
+
+test("retry hours stay available, totals exclude current and unregistered hours", () => {
+  const values: AvailabilityHour[] = [
+    {...hour("HEALTHY"),measurements:[{status:"HEALTHY",first_pass:false,clean:false}]},
+    {...hour("HEALTHY"),measurements:[{status:"HEALTHY",first_pass:true,clean:true}]},
+    hour("UNKNOWN"),hour("FAILED"),hour("NOT_REGISTERED"),hour("HEALTHY","2026-11-06T11:00:00Z"),
+  ];
+  const retry=stabilityHistory(values)[0];
+  assert.equal(availabilityFill(retry),"#ed9b26");
+  assert.equal(values[0].status,"HEALTHY");
+  assert.deepEqual(stabilityTotals([node(...values)], "2026-11-06T11:05:00Z"), {total:4,available:2,immediate:1,clean:1,unknown:1});
+  assert.equal(combineAvailability([node(retry),node(values[1])])[0].counts.RETRY,1);
 });

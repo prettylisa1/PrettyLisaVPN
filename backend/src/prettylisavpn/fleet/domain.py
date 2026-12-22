@@ -295,6 +295,7 @@ def server_quality(
     capacity: int,
     now: datetime,
     *,
+    first_pass: set[datetime] | None = None,
     speed_target_mbps: float = 30,
     connection_target_ms: float = 1000,
     quality_weights: tuple[float, float, float, float] = (0.50, 0.20, 0.15, 0.15),
@@ -327,8 +328,23 @@ def server_quality(
         if measured and measured.download_mbps is not None and measured.upload_mbps is not None
         else 0
     )
+    coverage = 100
+    if first_pass is not None:
+        # Dashboard only. Split the original 50 points without changing admission.
+        immediate = sum(
+            w * (item.observed_at in first_pass) for w, item in zip(weights, valid, strict=True)
+        ) / sum(weights)
+        success = 0.6 * success + 0.4 * immediate
+        has_speed = (
+            measured is not None
+            and measured.download_mbps is not None
+            and measured.upload_mbps is not None
+        )
+        coverage = 100 if has_speed else 85
+        quality_weights = (0.50, 0.20, 0.15, 0.15 if has_speed else 0.0)
     quality = round(
         100
+        * (100 / coverage)
         * sum(
             weight * metric
             for weight, metric in zip(
@@ -337,6 +353,7 @@ def server_quality(
         )
     )
     return {
+        **({"rating_coverage": coverage} if first_pass is not None else {}),
         "quality": quality,
         "available": spare > 0
         and latest.authorized_connections < capacity

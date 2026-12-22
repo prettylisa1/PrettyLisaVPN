@@ -1,4 +1,5 @@
 export type Measurement = {
+  first_pass?: boolean; clean?: boolean;
   attempts?: { method: string; status: string; observed_at: string; code: string; quality: number | null }[];
   observed_at: string; status: string; mode: string; quality: number | null;
   download_mbps: number | null; upload_mbps: number | null;
