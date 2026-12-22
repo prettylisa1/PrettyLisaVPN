@@ -81,8 +81,97 @@ export interface Experiment {
   stats: Metric[];
   days: Metric[];
 }
+export const sections = {
+  experiment: "A/B-тесты",
+  tariff: "Тарифы",
+  promo: "Промокоды",
+  archive: "Архив",
+} as const;
+export type Section = keyof typeof sections;
+
+export function kindOf(d: Draft) {
+  if (d.kind === "promo") return "promo";
+  return d.variants.length > 1 ? "experiment" : "tariff";
+}
+
+export function sectionOf(item: Experiment, now = Date.now()): Section {
+  if (
+    item.stopped ||
+    (item.published &&
+      item.document.ends &&
+      Date.parse(item.document.ends) <= now)
+  )
+    return "archive";
+  return kindOf(item.document);
+}
+
+export function sectionFromHash(hash: string): Section {
+  const name = hash.slice(1);
+  return Object.hasOwn(sections, name) ? (name as Section) : "experiment";
+}
+
+export function campaignLabel(d: Draft) {
+  return { experiment: "A/B-тест", tariff: "Тариф", promo: "Промокод" }[
+    kindOf(d)
+  ];
+}
+
+// JSONB key order is not part of the commercial terms. Keep array order and
+// every pricing, route and checkout field, including future backend fields.
+function ordered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(ordered);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, ordered(v)]),
+    );
+  return value;
+}
+
+function terms({ name, weight, ...rest }: Arm) {
+  return JSON.stringify(ordered(rest));
+}
+
+export function outcome(test: Experiment, all: Experiment[], now = Date.now()) {
+  if (
+    !test.published ||
+    kindOf(test.document) !== "experiment" ||
+    sectionOf(test, now) !== "archive"
+  )
+    return null;
+  const next = all.filter(
+    (i) => i.published && i.document.replaces === test.id,
+  );
+  const tariff =
+    next.length === 1 && kindOf(next[0].document) === "tariff" ? next[0] : null;
+  const matches = tariff
+    ? test.document.variants.filter(
+        (arm) => terms(arm) === terms(tariff.document.variants[0]),
+      )
+    : [];
+  const active =
+    tariff &&
+    all.filter(
+      (i) =>
+        i.published &&
+        !i.stopped &&
+        status(i, now) === "Идёт" &&
+        kindOf(i.document) === "tariff" &&
+        terms(i.document.variants[0]) === terms(tariff.document.variants[0]),
+    );
+  return {
+    active: active?.length === 1 ? active[0] : null,
+    tariff,
+    choice: matches.length === 1 ? matches[0].name : null,
+    summary: test.stats.some((s) => s.payments > 0)
+      ? "Победитель автоматически не определяется"
+      : "В отчёте нет оплат. Победитель не определён",
+  };
+}
+
 export function status(item: Experiment, now = Date.now()) {
-  if (item.stopped) return "Остановлен";
+  if (item.stopped) return item.published ? "Остановлен" : "Черновик закрыт";
   if (!item.published)
     return item.document.preview_live ? "Предпроверка" : "Черновик";
   if (item.document.ends && Date.parse(item.document.ends) <= now)
