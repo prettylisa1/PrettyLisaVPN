@@ -151,7 +151,7 @@
 "ios_files" = "Dateien";
 "ios_legal" = "Dienst und Lizenzen";
 "ios_photos" = "Fotos";
-"ios_summary_note" = "Die Zusammenfassung wird ohne Verkehrsprotokolle oder Browserverlauf zur Nachricht hinzugefügt.";
+"ios_summary_note" = "diagnostics.json enthält technische Daten und VPN-Ereignisse ohne Datenverkehr oder Browserverlauf.";
 "ios_support_info" = "Der PrettyLisaVPN-Support erhält nur deine Nachricht, Antwortadresse, ausgewählte Bilder und auf Wunsch technische Angaben.";
 "legal_documents" = "dokumente";
 "legal_intro" = "aktuelle Bedingungen auf der Website von PrettyLisaVPN";
@@ -421,7 +421,10 @@
 "vpn_location_loading" = "wird ermittelt…";
 "vpn_placeholder_exhausted" = "%1$@ konnte keine verbindung herstellen. alle methoden wurden versucht.";
 "vpn_reconnecting" = "verbindung wird wiederhergestellt…";
-"vpn_reset_methods" = "gespeicherte methoden zurücksetzen und neu verbinden";
+"vpn_reset_confirm" = "ja, neu verbinden";
+"vpn_reset_description" = "die gespeicherte Methode wird vergessen und die verfügbaren Optionen werden erneut geprüft. das VPN wird kurz getrennt. land und ausgewählte Dienste bleiben erhalten.";
+"vpn_reset_methods" = "verbindungsmethode ändern";
+"vpn_reset_title" = "verbindungsmethode ändern?";
 "vpn_switching_method" = "%1$@ hat nicht verbunden. versuche %2$@…";
 "vpn_trying_method" = "versuche %1$@…";
 "vpn_unstable" = "die verbindung ist instabil. die automatische wiederherstellung wurde gestoppt; versuchen sie erneut, eine verbindung herzustellen";

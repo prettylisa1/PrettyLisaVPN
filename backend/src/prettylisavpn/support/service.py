@@ -15,7 +15,14 @@ from prettylisavpn.auth_sessions.model import AuthSessionRecord
 from prettylisavpn.client_vpn.model import ClientLeaseRecord
 from prettylisavpn.connections import Postgres
 from prettylisavpn.legacy_vpn.sessions import VpnSessionRecord
-from prettylisavpn.support.domain import Receipt, Report, Status, SupportError, WindowsDiagnostics
+from prettylisavpn.support.domain import (
+    IOSDiagnostics,
+    Receipt,
+    Report,
+    Status,
+    SupportError,
+    WindowsDiagnostics,
+)
 from prettylisavpn.support.images import TOTAL_BYTES, Screenshot
 from prettylisavpn.support.model import SupportAttachmentRecord, SupportRequestRecord
 from prettylisavpn.users.model import UserRecord
@@ -95,7 +102,7 @@ class SupportService:
                             diagnostics.auth_session_id = None
                     references = {diagnostics.vpn.session_id} - {None}
                     events = []
-                    if isinstance(diagnostics, WindowsDiagnostics):
+                    if isinstance(diagnostics, (WindowsDiagnostics, IOSDiagnostics)):
                         events = list(diagnostics.logs.events)
                         if diagnostics.logs.last_failure is not None:
                             events.append(diagnostics.logs.last_failure)

@@ -426,7 +426,24 @@ private struct IOSHomeView: View {
         default: return false
         }
     }
-    private var status: String { HomeView(model: model).stateKey }
+    @State private var confirmRestart = false
+    @State private var region: PhoneRegion?
+    @State private var locating = false
+    private var status: String {
+        switch model.connection {
+        case .verifying: return "vpn_checking"
+        case .reconnecting: return "vpn_reconnecting"
+        case .failed: return "ui_not_connected"
+        default: return HomeView(model: model).stateKey
+        }
+    }
+    private var displayedMethod: String? {
+        switch model.connection {
+        case .connected(let method): return method
+        case .verifying, .reconnecting: return model.vpn.lease?.method ?? model.vpn.currentMethod
+        default: return nil
+        }
+    }
     private var plan: String {
         model.profile.map { PhonePlan.label($0.plan) } ?? L("unavailable")
     }
@@ -448,7 +465,7 @@ private struct IOSHomeView: View {
             }
             PhoneCard {
                 Text(L("dash_where")).font(PhoneStyle.font(18, .bold))
-                if model.homeUnavailable {
+                if model.homeUnavailable && canStart {
                     Text(L("error_0")).font(PhoneStyle.font(14)).foregroundStyle(PhoneStyle.secondary)
                     Button(L("ui_retry")) { Task { await model.loadPage() } }
                         .buttonStyle(.bordered).disabled(model.busy)
@@ -467,24 +484,9 @@ private struct IOSHomeView: View {
                 }.buttonStyle(PhoneActionStyle())
                     .disabled(canStart ? model.busy || model.vpn.busy || model.homeUnavailable || model.countries == nil : model.connection == .disconnecting)
                     .accessibilityIdentifier(canStart ? "connect" : "disconnect")
-                Text(L(status)).font(PhoneStyle.font(18, .bold)).accessibilityIdentifier("vpn-status")
-                    .accessibilityAddTraits(.updatesFrequently)
-                if case .connecting(let method) = model.connection { Text(Methods.label(method)) }
-                if case .connected(let method) = model.connection { Text(Methods.label(method)) }
-                if case .failed(let code) = model.connection {
-                    Text(model.stopPending ? L("vpn_cleanup") : errorText(code))
-                        .foregroundStyle(PhoneStyle.danger).font(PhoneStyle.font(13))
-                }
-                if model.connection.protected, !model.simulation, let lease = model.vpn.lease, let ip = model.vpn.verifiedIP {
-                    Divider().overlay(PhoneStyle.secondary.opacity(0.3))
-                    HStack(spacing: 10) {
-                        Text(flag(lease.country))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(L("dash_region") + ": " + countryName(lease.country))
-                            Text("IP: " + ip).textSelection(.enabled)
-                        }.font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary)
-                    }.accessibilityIdentifier("verified-egress")
-                }
+                connectionDetails
+                Divider().overlay(PhoneStyle.secondary.opacity(0.3))
+                networkDetails
             }
             PhoneCard {
                 TrafficRoutingView(model: model)
@@ -495,6 +497,73 @@ private struct IOSHomeView: View {
             }
         }.refreshable { await model.loadPage() }
             .sheet(isPresented: $choosingCountry) { countrySheet }
+    }
+
+    @ViewBuilder private var connectionDetails: some View {
+        Text(L(status)).font(PhoneStyle.font(16, .medium)).accessibilityIdentifier("vpn-status")
+            .accessibilityAddTraits(.updatesFrequently)
+        if case .connecting(let method) = model.connection {
+            let name = Methods.label(method)
+            let previous = model.vpn.previousMethod
+            VStack(alignment: .leading, spacing: 6) {
+                Text(previous.map { String(format: L("vpn_switching_method"), Methods.label($0), name) }
+                        ?? String(format: L("vpn_trying_method"), name)).accessibilityIdentifier("vpn-attempt")
+                Text(L("vpn_first_connection_hint")).foregroundStyle(PhoneStyle.secondary)
+            }.font(PhoneStyle.font(12))
+        }
+        if let method = displayedMethod {
+            HStack(spacing: 4) {
+                Text(Methods.label(method)).font(PhoneStyle.font(14))
+                Button { confirmRestart = true } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 40, height: 40)
+                }.foregroundStyle(PhoneStyle.purple).accessibilityLabel(L("vpn_reset_methods"))
+                    .disabled(model.fixtures || model.stopPending)
+            }.alert(L("vpn_reset_title"), isPresented: $confirmRestart) {
+                Button(L("vpn_reset_confirm")) {
+                    let owner = model.profile?.id
+                    Task {
+                        await model.disconnect()
+                        guard model.profile?.id == owner, owner != nil, !model.needsSignIn,
+                              model.connection == .disconnected, !model.stopPending else { return }
+                        model.connect()
+                    }
+                }
+                Button(L("ui_cancel"), role: .cancel) {}
+            } message: { Text(L("vpn_reset_description")) }
+        }
+        if case .failed(let code) = model.connection {
+            Text(model.stopPending ? L("vpn_cleanup") : (code == "FREE_QUOTA_EXHAUSTED" ? errorText(code) : L("vpn_failed")))
+                .foregroundStyle(PhoneStyle.danger).font(PhoneStyle.font(12))
+        }
+    }
+
+    private var networkDetails: some View {
+        let verified = model.connection.protected && !model.simulation
+        let code = verified ? model.vpn.lease?.country : region?.country
+        let ip = verified ? model.vpn.verifiedIP : region?.ip
+        let location = [verified ? nil : region?.city, code.map(countryName)].compactMap { $0 }.joined(separator: ", ")
+        return HStack(spacing: 8) {
+            if locating && !verified { ProgressView().tint(PhoneStyle.purple) }
+            else { Text(flag(code ?? "")) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("dash_region") + ": " + (location.isEmpty ? L(locating ? "vpn_location_loading" : "unavailable") : location))
+                if !locating || verified { Text("IP: " + (ip ?? L("unavailable"))).textSelection(.enabled) }
+            }.font(PhoneStyle.font(12)).foregroundStyle(PhoneStyle.secondary)
+        }.accessibilityIdentifier(verified ? "verified-egress" : "home-network")
+            .task(id: model.connection) {
+                region = nil
+                locating = false
+                guard !model.fixtures, !model.simulation else { return }
+                guard canStart, model.vpn.localTunnelDown else {
+                    if !verified { locating = true }
+                    return
+                }
+                locating = true
+                let result = await PhoneRegion.lookup()
+                guard !Task.isCancelled else { return }
+                region = result
+                locating = false
+            }
     }
 
     private var countrySheet: some View {
@@ -572,6 +641,21 @@ private struct IOSHomeView: View {
     }
 }
 
+struct PhonePageLoader: View {
+    var body: some View {
+        ProgressView().tint(PhoneStyle.card).controlSize(.large)
+            .frame(maxWidth: .infinity, minHeight: 140).accessibilityIdentifier("account-loading")
+    }
+}
+
+struct PhoneLoadFailure: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Text(L("unavailable")).foregroundStyle(PhoneStyle.card)
+        Button(L("ui_retry")) { Task { await model.loadPage() } }.buttonStyle(PhoneActionStyle())
+    }
+}
+
 struct IOSDevicesView: View {
     @ObservedObject var model: AppModel
     var manage: (Device) -> Void = { _ in }
@@ -583,8 +667,10 @@ struct IOSDevicesView: View {
             } else {
                 Text(L("ui_devices")).font(PhoneStyle.font(29, .bold)).foregroundStyle(PhoneStyle.card)
             }
-            let visible = model.devices.filter(\.visibleOnPhone)
-            if visible.isEmpty { Text(L("ui_no_devices_to_display")).foregroundStyle(PhoneStyle.card) }
+            let visible = model.waitingForPage ? [] : model.devices.filter(\.visibleOnPhone)
+            if model.waitingForPage { PhonePageLoader() }
+            else if model.pageLoad.failed { PhoneLoadFailure(model: model) }
+            else if visible.isEmpty { Text(L("ui_no_devices_to_display")).foregroundStyle(PhoneStyle.card) }
             ForEach(visible) { device in
                 PhoneCard {
                     let canEdit = device.manageableTV && !model.deviceLimited && !model.fixtures
