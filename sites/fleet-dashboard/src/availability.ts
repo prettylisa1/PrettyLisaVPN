@@ -1,14 +1,14 @@
-export const availabilityStates = ["HEALTHY", "DEGRADED", "FAILED", "UNKNOWN", "PENDING", "NOT_REGISTERED"] as const;
+export const availabilityStates = ["HEALTHY", "RETRY", "DEGRADED", "FAILED", "UNKNOWN", "PENDING", "NOT_REGISTERED"] as const;
 export type AvailabilityStatus = typeof availabilityStates[number];
-export type AvailabilityHour = { at: string; status: AvailabilityStatus; modes: string[]; checks: number; measurements?: { status: string }[] };
+export type AvailabilityHour = { at: string; status: AvailabilityStatus; modes: string[]; checks: number; measurements?: { status: string; first_pass?: boolean; clean?: boolean }[] };
 export type CombinedHour = AvailabilityHour & { counts: Record<AvailabilityStatus, number> };
 
 export const availabilityNames: Record<AvailabilityStatus, string> = {
-  HEALTHY: "Доступен", DEGRADED: "С ограничениями", FAILED: "Сбой",
+  HEALTHY: "Доступен", RETRY: "После повтора", DEGRADED: "С ограничениями", FAILED: "Сбой",
   UNKNOWN: "Нет подтверждения", PENDING: "Ожидается проверка", NOT_REGISTERED: "Узел ещё не добавлен",
 };
 const colors: Record<AvailabilityStatus, string> = {
-  HEALTHY: "#51d6ca", DEGRADED: "#d7ad0d", FAILED: "#c82b28",
+  HEALTHY: "#51d6ca", RETRY: "#ed9b26", DEGRADED: "#d7ad0d", FAILED: "#c82b28",
   UNKNOWN: "#b7aec9", PENDING: "#e5def0", NOT_REGISTERED: "#eeeef2",
 };
 
@@ -32,6 +32,28 @@ export function successText(values: { status: string }[]) {
   const passed = values.filter(item => item.status === "HEALTHY").length;
   const percent = (100 * passed / values.length).toLocaleString("ru-RU", { maximumFractionDigits: 1 });
   return `Успешно: ${passed} из ${values.length} (${percent}%)`;
+}
+
+export function stabilityHistory(history: AvailabilityHour[]): AvailabilityHour[] {
+  return history.map(hour => {
+    if (hour.status !== "HEALTHY") return hour;
+    const pass = hour.measurements?.[0]?.first_pass;
+    const status = pass === true ? "HEALTHY" : pass === false ? "RETRY" : "UNKNOWN";
+    return { ...hour, status, measurements: hour.measurements?.map(m => ({ ...m, status })) };
+  });
+}
+
+export function stabilityTotals(nodes: { history: AvailabilityHour[] }[], now: string) {
+  const end = Math.floor(Date.parse(now) / 3600000) * 3600000;
+  const hours = nodes.flatMap(n => n.history).filter(h =>
+    Date.parse(h.at) < end && h.status !== "NOT_REGISTERED" && h.status !== "PENDING");
+  const ready = hours.filter(h => h.status === "HEALTHY");
+  return {
+    total: hours.length, available: ready.length,
+    immediate: ready.filter(h => h.measurements?.[0]?.first_pass).length,
+    clean: ready.filter(h => h.measurements?.[0]?.clean).length,
+    unknown: hours.filter(h => h.status === "UNKNOWN").length,
+  };
 }
 
 export function checkTotals(nodes: { history?: AvailabilityHour[]; known_hours: number; successful_hours: number }[]) {
@@ -58,7 +80,7 @@ export function combineAvailability(nodes: { history: AvailabilityHour[] }[]): C
       if (!hour || !measured) counts[hour?.status ?? "UNKNOWN"]++;
       else for (const state of availabilityStates) counts[state] += measured[state] / hour.checks;
     }
-    const status = (["FAILED", "DEGRADED", "UNKNOWN", "PENDING", "HEALTHY"] as const).find(value => counts[value] > 0) ?? "NOT_REGISTERED";
+    const status = (["FAILED", "RETRY", "DEGRADED", "UNKNOWN", "PENDING", "HEALTHY"] as const).find(value => counts[value] > 0) ?? "NOT_REGISTERED";
     return {
       at: new Date(time).toISOString(), status, counts,
       measurements: values.flatMap(hour => hour?.measurements ?? []),
@@ -86,8 +108,9 @@ export function availabilityFill(hour: AvailabilityHour | CombinedHour): string 
 }
 
 export function availabilityDescription(hour: AvailabilityHour | CombinedHour): string {
+  if (!("counts" in hour) && hour.status === "RETRY") return availabilityNames.RETRY;
   if (hour.measurements?.length && hour.measurements.length === hour.checks) {
-    const text = successText(hour.measurements);
+    const text = hour.measurements.some(m => m.status === "RETRY") ? "Без повторов · " + successText(hour.measurements) : successText(hour.measurements);
     if (!("counts" in hour)) return text;
     const total = availabilityStates.reduce((sum, state) => sum + hour.counts[state], 0) - hour.counts.NOT_REGISTERED;
     if (total <= 1) return text;

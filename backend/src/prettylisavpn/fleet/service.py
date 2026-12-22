@@ -256,7 +256,7 @@ class FleetService:
                         >= (start - timedelta(days=1) if report else start),
                         FleetObservationRecord.observed_at <= now,
                     )
-                    .order_by(FleetObservationRecord.observed_at)
+                    .order_by(FleetObservationRecord.observed_at, FleetObservationRecord.id)
                 )
             ).all()
         by_node: dict[UUID, list[FleetObservationRecord]] = defaultdict(list)
@@ -296,6 +296,15 @@ class FleetService:
                 rated,
                 node.capacity,
                 now,
+                first_pass={
+                    x.observed_at
+                    for x in rated
+                    if details[x.observed_at.replace(minute=0, second=0, microsecond=0)][
+                        "first_pass"
+                    ]
+                }
+                if report
+                else None,
                 speed_target_mbps=self.settings.fleet_speed_target_mbps,
                 connection_target_ms=self.settings.fleet_connection_target_ms,
                 quality_weights=self.settings.fleet_quality_weights,
