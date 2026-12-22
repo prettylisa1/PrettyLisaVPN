@@ -105,6 +105,14 @@ class TimewebEmailProvider:
         message["Subject"] = email.subject
         message.set_content(email.text_body)
         message.add_alternative(email.html_body, subtype="html")
+        if email.certificate_pdf and email.certificate_id:
+            message["Message-ID"] = f"<gift-{email.certificate_id}@prettylisavpn.com>"
+            message.add_attachment(
+                email.certificate_pdf,
+                maintype="application",
+                subtype="pdf",
+                filename="PrettyLisaVPN-gift.pdf",
+            )
 
         try:
             await self._transport.send(

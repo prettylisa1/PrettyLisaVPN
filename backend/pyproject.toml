@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "prettylisavpn-backend"
-version = "1.10.3"
+version = "1.10.4"
 description = "PrettyLisaVPN control-plane backend"
 requires-python = ">=3.13,<3.14"
 dependencies = [
@@ -23,6 +23,7 @@ dependencies = [
     "python-multipart>=0.0.22,<1",
     "pillow>=12.3,<13",
     "ansible-core>=2.19,<2.20 ; sys_platform == 'linux'",
+    "reportlab>=4.4,<5",
 ]
 
 [dependency-groups]
@@ -57,3 +58,7 @@ platform = "linux"
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["reportlab.*"]
+ignore_missing_imports = true

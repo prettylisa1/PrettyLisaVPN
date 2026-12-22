@@ -79,6 +79,7 @@ export async function build() {
     "yandex-metrika.js": "./src/yandex-metrika.js",
     "downloads.mjs": "./src/downloads.mjs",
     "pricing.mjs": "./src/pricing.mjs",
+    "gifts.mjs": "./src/gifts.mjs",
     "portal.mjs": "./src/portal.mjs",
     "header-session.mjs": "./src/header-session.mjs",
     "portal-copy.mjs": "./src/portal-copy.mjs",

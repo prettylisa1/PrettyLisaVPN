@@ -96,6 +96,7 @@ export async function mountPortal(root) {
       ? "USD"
       : "RUB";
   const languagePrefix = location.pathname.match(/^\/(en|de|fr|es|zh)\//)?.[1];
+  const giftReturn = new URLSearchParams(location.search).get("gift");
   const accountPath =
     (languagePrefix ? "/" + languagePrefix : "") + "/account/";
   const isPaymentUnavailable = () =>
@@ -532,6 +533,11 @@ export async function mountPortal(root) {
       return;
     }
     account = value.account_id;
+    if (/^(1|3|12|1200|[a-f0-9-]{36})$/.test(giftReturn ?? "")) {
+      const key = giftReturn.length === 36 ? "order" : "term";
+      location.replace(accountPath.replace("/account/", "/gifts/") + "?" + key + "=" + giftReturn);
+      return;
+    }
     setHeaderSession(true, () => guard(logout));
     accountEmail = value.email;
     overview = value.billing;

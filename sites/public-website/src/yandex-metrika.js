@@ -1,7 +1,7 @@
 // Record the public website only, never previews or account/payment screens.
 if (
   window.location.hostname === "prettylisavpn.com" &&
-  !/^\/(?:en\/|de\/|fr\/|es\/|zh\/)?(?:account|payment)(?:\/|$)/.test(
+  !/^\/(?:en\/|de\/|fr\/|es\/|zh\/)?(?:account|payment|gifts)(?:\/|$)/.test(
     window.location.pathname,
   )
 ) {

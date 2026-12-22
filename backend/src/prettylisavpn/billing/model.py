@@ -274,3 +274,30 @@ class GiftRecord(Base):
     recipient: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     paid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GiftOrder(Base):
+    __tablename__ = "billing_gift_orders"
+    __table_args__ = (
+        UniqueConstraint("environment", "buyer", "request_id"),
+        CheckConstraint("months IN (1,3,12,1200) AND amount_minor > 0"),
+        Index("ix_gift_due", "environment", "next_attempt"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    environment: Mapped[str] = mapped_column(Text)
+    buyer: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    request_id: Mapped[UUID]
+    recipient: Mapped[str | None] = mapped_column(String(320))
+    months: Mapped[int]
+    amount_minor: Mapped[int]
+    state: Mapped[str] = mapped_column(Text)
+    provider_id: Mapped[UUID | None] = mapped_column(unique=True)
+    redirect: Mapped[str | None] = mapped_column(Text)
+    digest: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("billing_gifts.digest"), unique=True
+    )
+    nonce: Mapped[UUID | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_attempt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int]

@@ -1769,3 +1769,10 @@ a:hover {
 .package-currency button[aria-pressed=true] { background:white; color:#2c016d; }
 .portal-packages legend { font-weight:650; font-size:1.45rem; }
 @media (max-width:480px) { .portal-packages label { padding:10px; gap:7px; } .portal-packages b { font-size:1.15rem; } }
+
+.gift-page form { display: grid; gap: 12px; margin-block: 20px; }
+.gift-page form input { width: 100%; padding: 14px; border: 1px solid #7957ba;
+  border-radius: 12px; font: inherit; margin-top: 8px; }
+.gift-page form .button { width: 100%; white-space: normal; }
+.gift-page [hidden] { display: none; }
+.gift-page form button:disabled { opacity: .7; cursor: wait; }

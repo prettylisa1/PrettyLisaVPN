@@ -1,13 +1,14 @@
 """Account-bound preview and atomic redemption of prepaid Premium periods."""
 
 import hashlib
+import hmac
 import re
 import secrets
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,15 @@ class CodeInput(StrictModel):
     language: str = Field(
         default="und", pattern=r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$", max_length=35
     )
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def normalize(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) and value.isascii() else value
+
+
+def present_digest(key: bytes, code: str) -> str:
+    return hmac.digest(key, b"gift-lookup:" + code.upper().encode("ascii"), "sha256").hex()
 
 
 def fingerprint(code: str) -> str:
@@ -62,7 +72,14 @@ def deadline(sub: SubscriptionRecord, now: datetime, months: int) -> datetime:
 
 
 class BillingCodes:
-    def __init__(self, commerce: Commerce, redis: Redis, web: BillingWebSessions):
+    def __init__(
+        self,
+        commerce: Commerce,
+        redis: Redis,
+        web: BillingWebSessions,
+        gift_key: bytes | None = None,
+    ):
+        self.gift_key = gift_key
         self.commerce = commerce
         self.redis = redis
         self.web = web
@@ -76,7 +93,25 @@ class BillingCodes:
             await self.redis.expire(key, 120)
         if count > 20:
             raise BillingConflictError("CODE_RATE_LIMIT")
-        if not redeem and not re.fullmatch(r"PLV-(?:[0-9A-F]{6}-){3}[0-9A-F]{6}", body.code):
+        short = body.code.startswith("PRESENT-")
+        digest = fingerprint(body.code)
+        if short:
+            if not self.gift_key or not re.fullmatch(r"PRESENT-[A-Z2-9]{3}-[A-Z2-9]{3}", body.code):
+                raise BillingConflictError("CODE_UNAVAILABLE")
+            minute = int(datetime.now(UTC).timestamp()) // 60
+            for scope, limit in ((str(user), 6), ("global", 120)):
+                bucket = f"billing:present:{scope}:{minute}"
+                n = await self.redis.incr(bucket)
+                if n == 1:
+                    await self.redis.expire(bucket, 120)
+                if n > limit:
+                    raise BillingConflictError("CODE_RATE_LIMIT")
+            digest = present_digest(self.gift_key, body.code)
+        if (
+            not short
+            and not redeem
+            and not re.fullmatch(r"PLV-(?:[0-9A-F]{6}-){3}[0-9A-F]{6}", body.code)
+        ):
             context = CheckoutContext(language=body.language, promo=body.code)
             preview = Preview(
                 code=body.code,
@@ -101,7 +136,7 @@ class BillingCodes:
                 .where(SubscriptionRecord.user_id == user)
                 .with_for_update()
             )
-            gift = await s.get(GiftRecord, fingerprint(body.code), with_for_update=True)
+            gift = await s.get(GiftRecord, digest, with_for_update=True)
             if not gift or gift.environment != self.commerce.env or not sub:
                 raise BillingConflictError("CODE_UNAVAILABLE")
             if gift.redeemed_at:
