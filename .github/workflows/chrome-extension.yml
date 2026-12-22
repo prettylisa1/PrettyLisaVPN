@@ -55,6 +55,13 @@ jobs:
       - run: pnpm build
         env:
           VITE_BACKEND_BASE_URL: ${{ github.ref == 'refs/heads/main' && 'https://api.prettylisavpn.com' || 'https://api.test.prettylisavpn.com' }}
+      - name: Package localized Chrome Web Store files before native builds
+        run: python3 scripts/package-store.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webstore-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/chrome-extension/review/*-webstore.zip
+          if-no-files-found: error
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.3'
