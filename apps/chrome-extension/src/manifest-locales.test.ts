@@ -14,16 +14,18 @@ describe("Chrome manifest locales", () => {
       const messages = JSON.parse(
         readFileSync(`public/_locales/${locale}/messages.json`, "utf8"),
       );
-      for (const value of [
-        manifest.description,
-        manifest.action.default_title,
-      ]) {
+      for (const value of [manifest.description, manifest.name]) {
         const key = /^__MSG_(\w+)__$/.exec(value)?.[1];
         expect(key).toBeTruthy();
         expect(messages[key!].message.trim().length).toBeGreaterThan(0);
       }
-      expect(messages.extensionName.message).toBe("PrettyLisaVPN");
-      expect(manifest.name).toBe("PrettyLisaVPN");
+      expect(manifest.name).toBe("__MSG_extensionName__");
+      expect(manifest.action.default_title).toBe("PrettyLisaVPN");
+      expect(messages.extensionName.message).toMatch(
+        /Chrome.* — PrettyLisaVPN$/,
+      );
+      expect(messages.extensionName.message.length).toBeLessThanOrEqual(75);
+      expect(messages.extensionDescription.message).toContain("15");
       expect(messages.extensionDescription.message.length).toBeLessThanOrEqual(
         132,
       );

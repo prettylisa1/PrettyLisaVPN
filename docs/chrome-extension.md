@@ -1,4 +1,14 @@
-# Chrome Extension 0.1.0 / backend 0.34.0
+# Chrome Web Store — 1.5.5
+
+Chrome 1.5.4 → 1.5.5 updates the title and summary in en, ru, de, fr, es and zh_CN.
+After a clean pnpm build, run python3 scripts/package-store.py before adding native
+files. The webstore artifact restores the localized name from the source manifest
+and omits the unpacked key. Dashboard packages retain their verified literal brand.
+Only the successful main push artifact is for submission. Check build-identity.json
+against the release SHA, run, attempt and production API. See the release PR for
+actual evidence. No permissions, backend, routing or host protocol changes.
+
+## Chrome Extension 0.1.0 / backend 0.34.0
 
 Provider-independent node enrollment, including the choice between DNS and a
 public IP certificate: [server enrollment](server-enrollment.md). The original
