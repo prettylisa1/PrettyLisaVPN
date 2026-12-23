@@ -116,7 +116,8 @@
     ]
   },
   "gift": {
-    "title": "premium verschenken",
+    "title": "VPN verschenken",
+    "banner": "verschenke VPN an deine Liebsten",
     "description": "wähle eine laufzeit für PrettyLisaVPN. die beschenkte person löst den gutschein im eigenen konto ein.",
     "action": "gutschein auswählen",
     "duration": "laufzeit",
@@ -125,9 +126,10 @@
     "year": "1 jahr",
     "lifetime": "lebenslang ∞",
     "monthly": "pro monat",
-    "terms": "die laufzeit beginnt beim einlösen oder verlängert vorhandenes premium. keine automatische verlängerung.",
+    "terms": "die Laufzeit beginnt beim Einlösen.\nwenn du bereits premium hast, wird die Laufzeit verlängert.",
     "email": "E-Mail für die PDF-Datei",
-    "login": "zum Kauf anmelden",
+    "login": "kaufen",
+    "signIn": "melde dich mit dem Code aus der E-Mail an. nach der Zahlung senden wir den Gutschein als PDF an diese Adresse.",
     "pay": "über SBP bezahlen",
     "usd": "USD nur zum Vergleich. RUB zum Bezahlen wählen.",
     "unavailable": "SBP erfordert RUB. bitte Russisch wählen.",
