@@ -116,7 +116,8 @@
     ]
   },
   "gift": {
-    "title": "give premium as a gift",
+    "title": "give VPN as a gift",
+    "banner": "give VPN to someone you love",
     "description": "choose how long to give someone access to PrettyLisaVPN. they redeem the gift in their own account.",
     "action": "choose a gift",
     "duration": "gift duration",
@@ -125,9 +126,10 @@
     "year": "1 year",
     "lifetime": "lifetime ∞",
     "monthly": "per month",
-    "terms": "the term starts at redemption or extends existing premium access. no automatic renewal.",
+    "terms": "your plan starts when you redeem the gift.\nif you already have premium, the gift extends it.",
     "email": "email for PDF delivery",
-    "login": "sign in to buy",
+    "login": "buy",
+    "signIn": "sign in with the code sent to your email. after payment, the PDF gift certificate will arrive at this address.",
     "pay": "pay via SBP",
     "usd": "USD prices are for reference. select RUB to pay.",
     "unavailable": "SBP payments require RUB. select Russian.",

@@ -296,7 +296,11 @@ test("gift selection follows platforms and preserves the account redemption rout
     assert.ok(home.indexOf('href="' + route + '"') < home.indexOf('id="telegram-title"'));
     const page = all.get(route);
     assert.deepEqual([...page.matchAll(/name="term" value="(\d+)"/g)].map(m => m[1]), ["1","3","12","1200"]);
-    assert.ok(page.includes(escape(locales[language].gift.email)));
+    const gift = locales[language].gift;
+    assert.ok(home.includes(escape(gift.banner)));
+    assert.ok(page.includes(escape(gift.title)));
+    assert.ok(page.includes(gift.terms.split("\n").map(escape).join("<br>")));
+    assert.ok(page.includes(escape(gift.email)));
     assert.ok(page.includes(escape(locales[language].gift.redeem)));
     assert.doesNotMatch(page, /data-buy|action=pay/);
   }

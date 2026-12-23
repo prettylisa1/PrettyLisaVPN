@@ -24,7 +24,11 @@ export async function mountGifts(form, session) {
     action = handler;
   }
   function login() {
-    location.assign(location.pathname.replace("/gifts/", "/account/") + "?gift=" + (order || selected().value));
+    const target = location.pathname.replace("/gifts/", "/account/") + "?gift=";
+    if (order) return location.assign(target + order);
+    const intent = crypto.randomUUID();
+    sessionStorage.setItem("gift-login:" + intent, selected().value);
+    location.assign(target + selected().value + "#intent=" + intent);
   }
   function choose() {
     if (busy || order) return;

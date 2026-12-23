@@ -1776,3 +1776,5 @@ a:hover {
 .gift-page form .button { width: 100%; white-space: normal; }
 .gift-page [hidden] { display: none; }
 .gift-page form button:disabled { opacity: .7; cursor: wait; }
+
+.portal-login-layout.gift-login { grid-template-columns: minmax(0, 480px); }

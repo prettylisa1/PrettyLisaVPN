@@ -116,7 +116,8 @@
     ]
   },
   "gift": {
-    "title": "赠送 premium",
+    "title": "赠送 VPN",
+    "banner": "把 VPN 送给亲友",
     "description": "为亲友选择 PrettyLisaVPN 使用时长。收礼人可在自己的账户中兑换礼品卡。",
     "action": "选择礼品卡",
     "duration": "礼品有效期",
@@ -125,9 +126,10 @@
     "year": "1 年",
     "lifetime": "终身 ∞",
     "monthly": "每月",
-    "terms": "兑换后开始计时，已有 premium 的用户将延长使用期限。不会自动续订。",
+    "terms": "兑换后开始计时。\n如果已有 premium，礼品券将延长使用期限。",
     "email": "接收 PDF 的邮箱",
-    "login": "登录购买",
+    "login": "购买",
+    "signIn": "请输入邮箱和邮件中的验证码。付款后，PDF 礼品券将发送至该邮箱。",
     "pay": "通过 SBP 支付",
     "usd": "美元价格仅供参考，请选择 RUB 支付。",
     "unavailable": "SBP 仅支持卢布，请选择俄语。",

@@ -116,7 +116,8 @@
     ]
   },
   "gift": {
-    "title": "regala premium",
+    "title": "regala VPN",
+    "banner": "regala VPN a tus seres queridos",
     "description": "elige cuánto tiempo regalar de PrettyLisaVPN. el destinatario activa la tarjeta en su cuenta.",
     "action": "elegir tarjeta regalo",
     "duration": "duración del regalo",
@@ -125,9 +126,10 @@
     "year": "1 año",
     "lifetime": "de por vida ∞",
     "monthly": "al mes",
-    "terms": "el plazo comienza al activar la tarjeta o amplía el premium actual. sin renovación automática.",
+    "terms": "el plazo empieza al activar el regalo.\nsi ya tienes premium, se ampliará su duración.",
     "email": "correo para recibir el PDF",
-    "login": "iniciar sesión para comprar",
+    "login": "comprar",
+    "signIn": "introduce el código que recibirás por correo. tras el pago enviaremos el certificado en PDF a esa dirección.",
     "pay": "pagar por SBP",
     "usd": "USD solo como referencia. elige RUB para pagar.",
     "unavailable": "SBP requiere RUB. elige ruso.",

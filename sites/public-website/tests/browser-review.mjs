@@ -120,6 +120,48 @@ try {
   await giftTest.getByText("сертификат отправлен на указанный email").waitFor();
   assert.equal(purchases.length,1);
   await giftTest.close();
+
+  const guest = await browser.newPage({ viewport: {width: 390, height: 844} });
+  let signedIn = false;
+  await guest.route("**/api/web/billing/**", route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.split("/").pop();
+    if (path === "overview") return signedIn
+      ? route.fulfill({ json: { account_id: account, email: "buyer@example.com" } })
+      : route.fulfill({ status: 401, json: {error:{code:"AUTH_INVALID"}} });
+    if (path === "request-otp") return route.fulfill({status:202,json:{}});
+    if (path === "login") {
+      signedIn = req.postDataJSON().code === "123456";
+      return signedIn ? route.fulfill({json:{}})
+        : route.fulfill({status:401,json:{error:{code:"otp_invalid"}}});
+    }
+    if (path === "gifts") {
+      purchases.push(req.postDataJSON());
+      return route.fulfill({json:{order_id:operationID,state:"PENDING",redirect:"https://provider.invalid/gift"}});
+    }
+    return route.abort();
+  });
+  await guest.route("https://provider.invalid/gift", route => route.fulfill({body:"SBP"}));
+  await guest.goto(origin + "/gifts/");
+  await guest.locator("input[name=term][value='3']").check();
+  await guest.getByRole("button",{name:"купить",exact:true}).click();
+  const login = guest.locator(".gift-login form");
+  await login.locator("input[type=email]").fill("buyer@example.com");
+  assert.match(await login.innerText(), /3 месяца · 999 ₽/);
+  await guest.screenshot({path:output + "/gift-login.png"});
+  await login.locator("[type=submit]").click();
+  await login.locator("[autocomplete=one-time-code]").fill("111111");
+  await login.locator("[type=submit]").click();
+  await guest.locator("[data-portal] [role=alert]").waitFor();
+  assert.equal(purchases.length,1);
+  await login.locator("[autocomplete=one-time-code]").fill("123456");
+  await login.locator("[type=submit]").click();
+  await guest.waitForURL("https://provider.invalid/gift");
+  assert.equal(purchases.length,2);
+  assert.equal(purchases[1].amount_minor,99900);
+  assert.equal(purchases[1].months,3);
+  assert.equal(purchases[1].recipient,"buyer@example.com");
+  await guest.close();
   await reviewFreshCheckout(browser, origin);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 1000 },

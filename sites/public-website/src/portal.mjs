@@ -97,6 +97,10 @@ export async function mountPortal(root) {
       : "RUB";
   const languagePrefix = location.pathname.match(/^\/(en|de|fr|es|zh)\//)?.[1];
   const giftReturn = new URLSearchParams(location.search).get("gift");
+  const intent = entryParams.get("intent");
+  const giftOffer = intent && /^[a-f0-9-]{36}$/.test(intent) &&
+    sessionStorage.getItem("gift-login:" + intent) === giftReturn &&
+    JSON.parse(root.dataset.giftOffers || "[]").find(([, months]) => String(months) === giftReturn);
   const accountPath =
     (languagePrefix ? "/" + languagePrefix : "") + "/account/";
   const isPaymentUnavailable = () =>
@@ -188,7 +192,7 @@ export async function mountPortal(root) {
       headers: { "Content-Type": "application/json", "X-PrettyLisa-Web": "1",
         ...(path === "/overview" ? {"X-Offer-Language":checkoutContext?.language ?? offerLanguage, "X-Offer-Source":offerSource,"X-Offer-Currency":checkoutAvailable(checkoutContext)?"RUB":"USD"}:{}) },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(path === "/operations" ? 25000 : 12000),
+      signal: AbortSignal.timeout(["/operations", "/gifts"].includes(path) ? 25000 : 12000),
     });
     const value = await response.json();
     if (!response.ok) {
@@ -419,7 +423,7 @@ export async function mountPortal(root) {
   function login() {
     account = accountEmail = overview = null;
     setHeaderSession(false);
-    screen(t.signIn, t.signInText);
+    screen(t.signIn, giftOffer ? root.dataset.giftNote : t.signInText);
     const form = el("form"),
       emailLabel = el("label", t.email),
       email = el("input");
@@ -461,12 +465,17 @@ export async function mountPortal(root) {
         } else {
           await request("/login", { email: email.value, code: code.value });
           code.value = "";
-          await load();
+          await load(true);
         }
       });
     });
     const layout = el("div", null, "portal-login-layout");
-    layout.append(purchaseCard(), form);
+    if (giftOffer) {
+      const [label, , [price]] = giftOffer;
+      form.prepend(el("strong", label + " · " + price + " ₽"));
+      layout.classList.add("gift-login");
+    } else layout.append(purchaseCard());
+    layout.append(form);
     root.append(layout);
   }
   const journalKey = () => "prettylisa.billing." + account;
@@ -515,7 +524,7 @@ export async function mountPortal(root) {
     if (value.commerce && campaignPayable(p)) return load();
     return begin(p.action, p.offer.id, "SBP", overview.pending_operation_id);
   }
-  async function load() {
+  async function load(afterLogin = false) {
     let value;
     const choice = nativeChoice;
     nativeChoice = null;
@@ -534,8 +543,36 @@ export async function mountPortal(root) {
     }
     account = value.account_id;
     if (/^(1|3|12|1200|[a-f0-9-]{36})$/.test(giftReturn ?? "")) {
+      const gifts = accountPath.replace("/account/", "/gifts/");
+      if (afterLogin === true && giftOffer && value.email && checkoutAvailable(checkoutContext) &&
+          sessionStorage.getItem("gift-login:" + intent) === giftReturn) {
+        sessionStorage.removeItem("gift-login:" + intent);
+        const key = "gift-order:" + account;
+        const [ , months, [price]] = giftOffer;
+        if (!sessionStorage.getItem(key) && !sessionStorage.getItem(key + ":request")) {
+          sessionStorage.setItem(key + ":request", intent);
+          screen(t.preparing, t.preparingText);
+          try {
+            const result = await request("/gifts", {
+              request_id: intent, months, recipient: value.email,
+              amount_minor: price * 100, context: checkoutContext,
+            });
+            if (!/^[a-f0-9-]{36}$/.test(result.order_id)) throw new Error("INVALID_GIFT_ORDER");
+            sessionStorage.setItem(key, result.order_id);
+            sessionStorage.removeItem(key + ":request");
+            if (result.state === "PENDING" && result.redirect)
+              return location.replace(providerURL(result.redirect));
+            return location.replace(gifts + "?order=" + result.order_id);
+          } catch (error) {
+            if ([409, 422].includes(error.status)) sessionStorage.removeItem(key + ":request");
+            screen(t.failure, t.error);
+            root.append(button(t.refresh, () => location.replace(gifts + "?term=" + months)));
+            return;
+          }
+        }
+      }
       const key = giftReturn.length === 36 ? "order" : "term";
-      location.replace(accountPath.replace("/account/", "/gifts/") + "?" + key + "=" + giftReturn);
+      location.replace(gifts + "?" + key + "=" + giftReturn);
       return;
     }
     setHeaderSession(true, () => guard(logout));
