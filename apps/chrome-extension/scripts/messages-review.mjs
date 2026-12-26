@@ -1,3 +1,4 @@
+import { apiFixture } from "./api-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { readFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +8,7 @@ const extension = path.resolve("dist");
 const { backend, version } = JSON.parse(
   await readFile("dist/build-identity.json", "utf8"),
 );
+const api = apiFixture(backend);
 const profile = await mkdtemp(path.join(tmpdir(), "pl-messages-"));
 const context = await chromium.launchPersistentContext(profile, {
   channel: "chromium",
@@ -47,7 +49,7 @@ try {
   await context.route("https://prettylisavpn.com/message-test", (route) =>
     route.fulfill({ body: "Fixture link destination" }),
   );
-  await context.route(`${backend}/**`, async (route) => {
+  await api.route(context, async (route) => {
     const url = new URL(route.request().url()),
       p = url.pathname;
     let value = {};

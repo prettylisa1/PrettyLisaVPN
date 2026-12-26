@@ -1,3 +1,4 @@
+import { apiFixture } from "./api-fixture.mjs";
 import process from "node:process";
 import { chromium } from "@playwright/test";
 import { mkdir, mkdtemp, rm, readFile } from "node:fs/promises";
@@ -11,6 +12,7 @@ const extension = path.resolve("dist");
 const { backend } = JSON.parse(
   await readFile(path.join(extension, "build-identity.json"), "utf8"),
 );
+const api = apiFixture(backend);
 const website =
   backend === "https://api.test.prettylisavpn.com"
     ? "https://test.prettylisavpn.com"
@@ -127,7 +129,7 @@ async function mockAPI() {
       body: "<title>Fixture billing portal</title>",
     }),
   );
-  await context.route(`${backend}/**`, async (route) => {
+  await api.route(context, async (route) => {
     const p = new URL(route.request().url()).pathname;
     if (p === "/auth/request-otp" && !otpAvailable)
       return route.fulfill({
@@ -1456,7 +1458,8 @@ try {
     path: path.join(output, "device-limit-unlocked.png"),
   });
   await page.getByRole("button", { name: "настройки", exact: true }).click();
-  const logoutRoute = `${backend}/auth/logout`;
+  const logoutRoute = (url) =>
+    api.matches(url) && url.pathname === "/auth/logout";
   await context.route(logoutRoute, (route) => route.abort());
   let logoutDialogs = 0;
   page.on("dialog", async (dialog) => {
