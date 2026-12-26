@@ -17,8 +17,8 @@ concurrency:
 jobs:
   core:
     name: Swift contracts and lifecycle
-    # Reserve ARM runner capacity for native builds and Simulator UI.
-    runs-on: macos-15-intel
+    # Manual device builds can use the ARM pool when Intel hosts are unavailable.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -31,6 +31,8 @@ jobs:
           python3 -m unittest discover -s apps/apple/scripts -p 'test_*.py'
       - name: Check real public API through the Apple HTTPS transport
         working-directory: apps/apple
+        env:
+          APPLE_API_BASE_URL: ${{ github.ref == 'refs/heads/main' && 'https://api.prettylisavpn.com' || 'https://api.test.prettylisavpn.com' }}
         run: swift run LiveAPIProbe
 
   build:
