@@ -37,7 +37,8 @@ export interface BillingOverview {
   readonly plan: string;
   readonly status: "FREE" | "ACTIVE" | "CANCELED" | "EXPIRED";
   readonly paid_until: string | null;
-  readonly auto_renew: boolean;
+  lifetime?: boolean;
+  auto_renew: boolean;
   readonly current_price: {
     readonly amount_minor: number;
     readonly currency: Currency;
@@ -73,6 +74,15 @@ export interface BillingOperation {
 }
 export interface BillingClient {
   catalog?(signal: AbortSignal): Promise<readonly Offer[]>;
+  code?(
+    token: string,
+    signal: AbortSignal,
+    code: string,
+    redeem: boolean,
+  ): Promise<
+    | { kind: "promo"; url: string }
+    | { kind: "gift"; months: number; paid_until: string }
+  >;
   portal?(token: string, signal: AbortSignal, card?: string): Promise<string>;
   overview(token: string, signal: AbortSignal): Promise<BillingOverview>;
   start(
@@ -261,6 +271,7 @@ export function parseOverview(value: unknown): BillingOverview {
     plan: v.plan,
     status: v.status as BillingOverview["status"],
     paid_until: v.paid_until as string | null,
+    ...(v.lifetime === true ? { lifetime: true } : {}),
     auto_renew: v.auto_renew,
     current_price: current,
     next_charge_at: v.next_charge_at as string | null | undefined,

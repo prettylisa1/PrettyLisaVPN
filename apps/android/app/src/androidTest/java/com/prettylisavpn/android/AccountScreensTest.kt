@@ -67,7 +67,7 @@ class AccountScreensTest {
         override suspend fun trafficServices(token:String) = listOf(
             com.prettylisavpn.android.vpn.TrafficService("0bd811da-f080-4f25-887a-67bf534ac2c6", "youtube", "YouTube", "youtube", listOf("youtube.com", "*.youtube.com")),
             com.prettylisavpn.android.vpn.TrafficService("4e2b8d7c-289f-4c57-8f26-aeb680408cda", "instagram", "Instagram", "instagram", listOf("instagram.com", "*.instagram.com")))
-        override suspend fun devices(token:String): List<Device> { deviceReads++; return (if(plan=="Demo")emptyList() else listOf(Device(device,"Other phone",false,"2026-10-20T00:00:00Z",null,active))) + listOf(Device(current,"Current phone",true,"2026-10-21T00:00:00Z",null,active=!limited,pending=limited)) +
+        override suspend fun devices(token:String): List<Device> { deviceReads++; return (if(plan=="Demo")emptyList() else listOf(Device(device,"Living room TV",false,"2026-10-20T00:00:00Z",null,active,platform="ANDROID_TV"))) + listOf(Device(current,"Current phone",true,"2026-10-21T00:00:00Z",null,active=!limited,pending=limited,platform="ANDROID")) +
             (if(limitReview)(5..8).map { Device("30000000-0000-0000-0000-00000000000$it","Existing phone $it",false,"2026-10-21T00:00:00Z",null) } else emptyList()) }
         override suspend fun revoke(token:String,id:String):Device { active=false;return devices(token).first() }
         override suspend fun activateDevice(token:String):Device {
@@ -425,7 +425,10 @@ class AccountScreensTest {
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, info.screenOrientation)
         assertFalse(info.exported)
         screenshot("devices-scan-qr")
-        click("device-$current")
+        compose.onNodeWithTag("device-$current").assertExists()
+        compose.onNode(hasTestTag("device-$current") and hasClickAction(), useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("device-$device").assertHasClickAction()
+        click("device-$device")
         waitFor("remote-editor")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitFor("live-devices-screen")
@@ -701,7 +704,8 @@ class AccountScreensTest {
 
     @Test fun packageSelectionDoesNotLaunchCheckout() {
         mode = "LIVE"
-        plan = "Free"
+        plan = "Premium"
+        pendingPayment = "50000000-0000-0000-0000-000000000005"
         packageCards = listOf(1,3,12).mapIndexed { i, months ->
             val total = listOf(39900L,99900L,349900L)[i]
             NativeCard("a".repeat(32)+".$i.$total.RUB", mapOf("en" to "$months months",
@@ -719,6 +723,9 @@ class AccountScreensTest {
         waitFor("billing-package-pay")
         if (BuildConfig.TELEVISION) compose.onNodeWithTag("tv-tab-SETTINGS").assertIsSelected()
         compose.onNodeWithTag("billing-package-pay").performScrollTo()
+        val pay = compose.onNodeWithTag("billing-package-pay").fetchSemanticsNode()
+        val account = compose.onNodeWithTag("billing-access").fetchSemanticsNode()
+        assertTrue(pay.positionInRoot.y < account.positionInRoot.y)
         screenshot("packages-rub")
         compose.onAllNodesWithTag("billing-package")[1].performScrollTo().performClick()
         compose.onNodeWithTag("billing-package-pay").assertTextContains("999", substring = true)

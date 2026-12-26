@@ -106,6 +106,24 @@ class ScreenModel(private val source: ScreenSource) : ViewModel() {
             }
         }
     }
+    fun billingCode(code: String, language: String, redeem: Boolean, done: (CodeReply?) -> Unit) {
+        if (fixture || mutable.value.busy) return
+        val owner = epoch
+        mutable.value = mutable.value.copy(busy = true)
+        scope.launch {
+            val reply = try {
+                source.billingCode(code.trim().uppercase(), language, redeem)
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                null
+            }
+            if (owner == epoch) {
+                mutable.value = mutable.value.copy(busy = false)
+                done(reply)
+                if (reply != null && redeem) load(Area.BILLING)
+            }
+        }
+    }
     fun openBillingPortal(language: String = "en", initialCountry: String? = null, cancel: Boolean = false, purchase: Boolean = false, card: String? = null, open: (String) -> Unit) {
         if (fixture || mutable.value.busy) return
         val owner = epoch

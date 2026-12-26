@@ -1,3 +1,8 @@
+import {
+  CodeEntry,
+  labels as giftLabels,
+  type Reply,
+} from "../../../packages/client-routing/CodeEntry";
 import { PackagePicker } from "../../../packages/client-routing/PackagePicker";
 import { visibleCards } from "../../../packages/client-routing/nativeCards";
 import { offerCurrency } from "./checkout";
@@ -53,6 +58,7 @@ function App() {
   const [state, setState] = useState<Snapshot | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
+  const [giftNotice, setGiftNotice] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
   const [supportBusy, setSupportBusy] = useState(false);
   const [draftEmail, setEmail] = useState(""),
@@ -191,6 +197,35 @@ function App() {
     supportBusy ||
     !state ||
     ["CONNECTING", "VERIFYING", "DISCONNECTING"].includes(state.phase);
+  const codeEntry = state?.account &&
+    state.account.plan !== "DEMO" &&
+    billing?.plan !== "PLATINUM" &&
+    !billing?.lifetime && (
+      <CodeEntry
+        key={state.account.id}
+        language={language}
+        blocked={
+          billing?.auto_renew
+            ? "renew"
+            : billing?.pending
+              ? "pending"
+              : undefined
+        }
+        run={async (code, redeem) => {
+          const result = await send<Reply>("billingCode", {
+            code,
+            language,
+            action: redeem ? "redeem" : "preview",
+          });
+          if (redeem) setGiftNotice(giftLabels[language][3]);
+          if (redeem)
+            void send<Billing>("billing")
+              .then(setBilling)
+              .catch(() => setBilling(null));
+          return result;
+        }}
+      />
+    );
   return (
     <div className="shell">
       {state?.signedIn &&
@@ -852,7 +887,69 @@ function App() {
             {page === "subscription" && (
               <>
                 <h1 className="white">{t("subscription")}</h1>
+                {giftNotice && <p role="status">{giftNotice}</p>}
                 <section className="card">
+                  {!!cards.length && (
+                    <PackagePicker
+                      cards={cards}
+                      language={language}
+                      previewOnly={
+                        cards[0].currency !== offerCurrency(language)
+                      }
+                      disabled={busy}
+                      label={t(
+                        billing?.plan === "PREMIUM"
+                          ? "renewSubscription"
+                          : "buySubscription",
+                      )}
+                      unavailable={t("paymentUnavailable")}
+                      onPay={(card) =>
+                        void action(async () => {
+                          await send("billingPortal", { language, card });
+                        })
+                      }
+                    />
+                  )}
+                  {!cards.length &&
+                    !billing?.lifetime &&
+                    (!billing?.current_price ||
+                      billing.new_contract_required) &&
+                    billing?.offers.map((offer) => (
+                      <div key={offer.id}>
+                        {!["PREMIUM", "PLATINUM"].includes(billing.plan) && (
+                          <h2>
+                            <PlanName plan="PREMIUM" />
+                          </h2>
+                        )}
+                        <p>
+                          {priceLabel(
+                            offer.prices[offerCurrency(language)],
+                            language,
+                          )}{" "}
+                          / {t("monthly")}
+                        </p>
+                      </div>
+                    ))}
+
+                  {!cards.length && !billing?.lifetime && (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void action(async () => {
+                          await send("billingPortal", { language });
+                        })
+                      }
+                    >
+                      {t(
+                        billing?.plan === "PREMIUM" &&
+                          !billing.new_contract_required
+                          ? "renewSubscription"
+                          : "buySubscription",
+                      )}
+                    </button>
+                  )}
+                  {codeEntry}
                   {billing && (
                     <>
                       <label>{t("plan")}</label>
@@ -860,8 +957,12 @@ function App() {
                         <PlanName plan={billing.plan} />
                       </h2>
                       <label>{t("paidUntil")}</label>
-                      <strong>{date(billing.paid_until)}</strong>
-                      {billing.paid_until && (
+                      <strong>
+                        {billing.lifetime
+                          ? giftLabels[language][5]
+                          : date(billing.paid_until)}
+                      </strong>
+                      {billing.paid_until && !billing.lifetime && (
                         <p>
                           {t("subscriptionDaysLeft")}:{" "}
                           {Math.max(
@@ -931,65 +1032,6 @@ function App() {
                       </p>
                       <p>{t("referencePrices")}</p>
                     </div>
-                  )}
-                  {!!cards.length && (
-                    <PackagePicker
-                      cards={cards}
-                      language={language}
-                      previewOnly={
-                        cards[0].currency !== offerCurrency(language)
-                      }
-                      disabled={busy}
-                      label={t(
-                        billing?.plan === "PREMIUM"
-                          ? "renewSubscription"
-                          : "buySubscription",
-                      )}
-                      unavailable={t("paymentUnavailable")}
-                      onPay={(card) =>
-                        void action(async () => {
-                          await send("billingPortal", { language, card });
-                        })
-                      }
-                    />
-                  )}
-                  {!cards.length &&
-                    (!billing?.current_price ||
-                      billing.new_contract_required) &&
-                    billing?.offers.map((offer) => (
-                      <div key={offer.id}>
-                        {!["PREMIUM", "PLATINUM"].includes(billing.plan) && (
-                          <h2>
-                            <PlanName plan="PREMIUM" />
-                          </h2>
-                        )}
-                        <p>
-                          {priceLabel(
-                            offer.prices[offerCurrency(language)],
-                            language,
-                          )}{" "}
-                          / {t("monthly")}
-                        </p>
-                      </div>
-                    ))}
-
-                  {!cards.length && (
-                    <button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(async () => {
-                          await send("billingPortal", { language });
-                        })
-                      }
-                    >
-                      {t(
-                        billing?.plan === "PREMIUM" &&
-                          !billing.new_contract_required
-                          ? "renewSubscription"
-                          : "buySubscription",
-                      )}
-                    </button>
                   )}
                   {billing?.canCancel && (
                     <button

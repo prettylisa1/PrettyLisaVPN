@@ -44,9 +44,9 @@ for size in (16, 32, 128, 256, 512):
         filename = f"mac-{size}-{scale}.png"
         icon.resize((size * scale, size * scale), Image.Resampling.LANCZOS).save(directory / filename)
         entries.append({"filename": filename, "idiom": "mac", "size": f"{size}x{size}", "scale": f"{scale}x"})
-background = Image.new("RGB", (1024, 1024), "#e4e4e4")
-large = icon.resize((1024, 1024), Image.Resampling.LANCZOS)
-background.paste(large, mask=large.getchannel("A"))
-background.save(directory / "ios-1024.png")
+# Rasterize the same vector, including the Android launcher safe area.
+from ios_icon import render_launcher
+
+render_launcher(ROOT / "apps/android/app/src/main/res/drawable/ic_launcher.xml", directory / "ios-1024.png")
 entries.append({"filename": "ios-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"})
 (directory / "Contents.json").write_text(json.dumps({"images": entries, "info": {"version": 1, "author": "xcode"}}, indent=2) + "\n")

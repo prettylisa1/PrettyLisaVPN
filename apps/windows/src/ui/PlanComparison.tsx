@@ -20,6 +20,7 @@ export function PlanComparison({
   offer = referenceOffer,
   currency,
   onBuy,
+  afterPurchase,
   onRegister,
   busy = false,
   buyLabel = "купить",
@@ -29,6 +30,7 @@ export function PlanComparison({
   offer?: Offer;
   currency: Currency;
   onBuy?: () => void;
+  afterPurchase?: ReactNode;
   onRegister?: () => void;
   busy?: boolean;
   buyLabel?: string;
@@ -80,6 +82,7 @@ export function PlanComparison({
         )}
         {children}
       </section>
+      {afterPurchase}
       <div className="plan-secondary-grid">
         <section className="plan-card plan-free" aria-label="FREE">
           <div className="plan-card-heading">

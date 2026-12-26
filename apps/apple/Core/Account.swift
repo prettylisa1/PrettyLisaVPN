@@ -37,6 +37,9 @@ public struct NativeCard: Codable, Identifiable, Sendable {
     public let usd_preview: PreviewPrice?
 }
 public struct BillingOverview: Codable, Sendable {
+    #if os(iOS)
+    public var lifetime: Bool? = nil
+    #endif
     public let cards: [NativeCard]?
     public let revision: String
     public let provider_mode: String?

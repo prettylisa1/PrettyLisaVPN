@@ -229,7 +229,7 @@ struct DevicesView: View {
     }
 }
 
-private struct PackagePicker: View {
+struct PackagePicker: View {
     let cards: [NativeCard]
     let context: CheckoutContext
     let renew: Bool
@@ -316,7 +316,17 @@ struct SubscriptionView: View {
                 let cards = (local.isEmpty && context.currency == "USD"
                     ? available.filter { $0.usd_preview != nil } : local).sorted { ($0.term ?? 0) > ($1.term ?? 0) }
                 Section(L("ui_subscription")) {
-                    LabeledContent(L("dash_plan"), value: billing.plan)
+                    if !cards.isEmpty {
+                        PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures) { id in
+                            model.openBillingPortal(card: id) { url in openURL(url) }
+                        }
+                        .disabled(model.busy)
+                    }
+                    if cards.isEmpty {
+                        Button(L(billing.plan == "PREMIUM" && billing.new_contract_required != true ? "subscription_renew" : "subscription_buy")) { model.openBillingPortal { url in openURL(url) } }
+                            .disabled(model.busy || model.fixtures || billing.pending_operation_id != nil)
+                    }
+                    LabeledContent(L("dash_plan"), value: billing.plan).font(.subheadline)
                     if let paidUntil = billing.paid_until {
                         LabeledContent(L("apple_paid_until"), value: formatDate(paidUntil))
                         if let date = WireJSON.date(paidUntil) {
@@ -337,19 +347,10 @@ struct SubscriptionView: View {
                         LabeledContent(L("billing_next_payment"), value: formatDate(next) + " · " + money(price.amount_minor, price.currency ?? ""))
                     }
                     if let summary = billing.payment_method?.summary { Label(billing.payment_method?.kind == "SBP" ? L("billing_sbp_account") : summary, systemImage: "creditcard") }
-                    if cards.isEmpty {
-                        Button(L(billing.plan == "PREMIUM" && billing.new_contract_required != true ? "subscription_renew" : "subscription_buy")) { model.openBillingPortal { url in openURL(url) } }
-                            .disabled(model.busy || model.fixtures || billing.pending_operation_id != nil)
-                    }
-                    if !cards.isEmpty {
-                        PackagePicker(cards: cards, context: context, renew: billing.plan == "PREMIUM", paymentDisabled: model.fixtures) { id in
-                            model.openBillingPortal(card: id) { url in openURL(url) }
-                        }
-                        .disabled(model.busy || billing.pending_operation_id != nil)
-                    }
                     if billing.provider_mode == "LIVE", billing.payment_operations_available == true, billing.actions.contains("CANCEL") {
                         Button(L("subscription_cancel"), role: .destructive) { model.openBillingPortal(cancel: true) { url in openURL(url) } }
-                            .tint(Color(red: 200/255.0, green: 43/255.0, blue: 40/255.0))
+                            .font(.subheadline)
+                            .tint(Color(red: 170/255.0, green: 43/255.0, blue: 40/255.0))
                             .disabled(model.busy || model.fixtures || billing.pending_operation_id != nil)
                     }
                     if billing.pending_operation_id != nil {
@@ -441,6 +442,44 @@ struct SupportView: View {
     }
 }
 
+#if os(iOS)
+private struct PhoneMethods: View {
+    @ObservedObject var model: AppModel
+    @State private var draft: PhoneMethodDraft
+
+    init(model: AppModel) {
+        self.model = model
+        _draft = State(initialValue: PhoneMethodDraft(saved: model.methods))
+    }
+
+    var body: some View {
+        Section(L("apple_methods")) {
+            HStack {
+                Text(L("apple_methods_detail")).font(.footnote).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button { draft.randomize() } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                }.buttonStyle(.borderless).accessibilityLabel(L("randomize_methods"))
+                    .accessibilityValue(draft.selected.map(Methods.label).joined(separator: ", "))
+                    .accessibilityIdentifier("randomize-methods")
+            }
+            Button(L("traffic_save")) {
+                model.saveMethods(draft.selected)
+                draft = PhoneMethodDraft(saved: model.methods)
+            }.buttonStyle(PhoneActionStyle()).disabled(draft.selected == model.methods)
+                .accessibilityIdentifier("save-methods")
+            ForEach(draft.order, id: \.self) { method in
+                Toggle(Methods.label(method), isOn: Binding(
+                    get: { draft.selected.contains(method) },
+                    set: { draft.set(method, enabled: $0) }
+                )).accessibilityIdentifier("method-" + method)
+            }
+        }.disabled(model.connection != .disconnected || model.busy || model.deviceLimited)
+            .onChange(of: model.methods) { _, saved in draft = PhoneMethodDraft(saved: saved) }
+    }
+}
+#endif
+
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @AppStorage("theme") private var theme = "system"
@@ -462,6 +501,9 @@ struct SettingsView: View {
             Section(L("advanced_settings")) {
                 AutomaticRouteSettingView(model: model)
             }
+            #if os(iOS)
+            PhoneMethods(model: model)
+            #else
             Section(L("apple_methods")) {
                 HStack {
                     Text(L("apple_methods_detail")).font(.footnote).foregroundStyle(.secondary)
@@ -484,6 +526,7 @@ struct SettingsView: View {
                     })).accessibilityIdentifier("method-" + method)
                 }
             }.disabled(model.connection != .disconnected)
+            #endif
             #if DEBUG && targetEnvironment(simulator)
             if model.simulation {
                 Section(L("apple_simulation")) {

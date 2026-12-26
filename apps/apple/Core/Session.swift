@@ -50,23 +50,25 @@ public actor Session {
     }
     private func bearer(forceRefresh: Bool = false) async throws -> String {
         guard var stored = try store.read() else { throw ClientError("REAUTH_REQUIRED") }
-        guard !stored.rotationPending else { throw ClientError("ROTATION_UNCERTAIN") }
+        guard !stored.rotationPending || stored.rotationID != nil else { throw ClientError("ROTATION_UNCERTAIN") }
         guard let expiry = WireJSON.date(stored.tokens.refresh_token_expires_at), expiry > Date() else {
             try store.clear(); throw ClientError("REAUTH_REQUIRED")
         }
-        if !forceRefresh && stored.accessUntil > Date() { return stored.tokens.access_token }
+        if !forceRefresh && !stored.rotationPending && stored.accessUntil > Date() { return stored.tokens.access_token }
+        stored.rotationID = stored.rotationID ?? UUID()
         stored.rotationPending = true
-        try store.write(stored) // Crash/timeout fence: never replay a consumed refresh credential.
+        try store.write(stored) // Durable same-operation replay, including after process restart.
         do {
             let data = try await api.data("auth/refresh", method: "POST", body: WireJSON.encode([
-                "session_id": stored.tokens.session_id.uuidString.lowercased(), "refresh_token": stored.tokens.refresh_token]))
+                "session_id": stored.tokens.session_id.uuidString.lowercased(), "refresh_token": stored.tokens.refresh_token,
+                "rotation_id": stored.rotationID!.uuidString.lowercased()]))
             let fresh = try WireJSON.decode(Tokens.self, from: data)
             guard fresh.session_id == stored.tokens.session_id else { throw ClientError("ROTATION_UNCERTAIN") }
             try accept(fresh)
             return fresh.access_token
         } catch let error as ClientError {
             if error.status == 401 || error.status == 403 { try store.clear() }
-            // Even a 5xx is ambiguous; only a new OTP can recover a pending rotation.
+            // Ambiguous outcomes retain the same durable rotation identity.
             throw error
         }
     }
@@ -93,11 +95,24 @@ public actor Session {
     }
     public func hasCredentials() throws -> Bool { try store.read() != nil }
     public func forget() async throws { try await gate.run { try self.store.clear() } }
-    public func logout() async throws {
+    public func logout(verifyLostResponse: Bool = false) async throws {
         try await gate.run {
             do {
                 _ = try await self.perform("auth/logout", method: "POST", body: Data("{}".utf8), headers: [:], query: [])
             } catch let error as ClientError {
+                if verifyLostResponse && error.isTransportFailure {
+                    let original = error
+                    // A lost response may follow a committed revocation. Never replay
+                    // the POST, rotate the token, or infer revocation from an outage.
+                    guard let saved = try self.store.read(), !saved.rotationPending else { throw error }
+                    do {
+                        _ = try await self.api.data("me", token: saved.tokens.access_token)
+                    } catch let check as ClientError where check.status == 401 && check.code == "invalid_session" {
+                        try self.store.clear()
+                        return
+                    } catch { throw original }
+                    throw original
+                }
                 guard error.terminal || error.status == 401 else { throw error }
             }
             try self.store.clear()

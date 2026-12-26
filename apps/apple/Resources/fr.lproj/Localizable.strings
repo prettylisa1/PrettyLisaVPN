@@ -148,7 +148,11 @@
 "home" = "accueil";
 "invalid_email" = "saisissez une adresse e-mail valide.";
 "ios_back" = "Retour";
+"ios_files" = "Fichiers";
 "ios_legal" = "Service et licences";
+"ios_photos" = "Photos";
+"ios_summary_note" = "Le résumé est ajouté au message sans journaux de trafic ni historique de navigation.";
+"ios_support_info" = "Le support PrettyLisaVPN recevra votre message, votre adresse de réponse, les images sélectionnées et, si vous le souhaitez, un résumé technique.";
 "legal_documents" = "documents";
 "legal_intro" = "conditions en vigueur sur le site PrettyLisaVPN";
 "legal_open_failed" = "impossible d’ouvrir le navigateur. veuillez réessayer.";

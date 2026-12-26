@@ -31,7 +31,20 @@ import PrettyLisaCore
     @Published var error: String?
     @Published var busy = false
     @Published var otpSent = false
+    #if os(iOS)
+    @Published private(set) var restoring = true
+    @Published private(set) var signingOut = false
+    private let accountPool = PhoneAccountPool()
+    private var lastTunnelDown = true
+    @Published private(set) var stopPending = UserDefaults.standard.bool(forKey: "vpn:stopPending") {
+        didSet { UserDefaults.standard.set(stopPending, forKey: "vpn:stopPending") }
+    }
+    @Published private(set) var resend: PhoneResend?
+    @Published var logoutRecovery = false
+    @Published var homeUnavailable = false
+    #endif
     @Published var needsSignIn = false
+    @Published private(set) var hasLocalSession = false
     @Published var country = "AUTO"
     @Published var methods = Methods.all
     @Published private(set) var traffic: TrafficSelection = {
@@ -60,13 +73,21 @@ import PrettyLisaCore
         guard let address = Bundle.main.object(forInfoDictionaryKey: "APIBaseURL") as? String,
               let url = URL(string: address) else { throw ClientError("INVALID_API_URL") }
         websiteOrigin = url.host == "api.test.prettylisavpn.com" ? "https://test.prettylisavpn.com" : "https://prettylisavpn.com"
+        #if os(iOS)
+        let api = try API(base: url, transport: PhoneAccountTransport(upstream: accountPool))
+        #else
         let api = try API(base: url)
+        #endif
         #if targetEnvironment(simulator)
         vault = KeychainStore(group: nil)
         #else
         guard let group = Bundle.main.object(forInfoDictionaryKey: "SharedKeychainGroup") as? String,
               !group.contains("$("), !group.isEmpty else { throw ClientError("SIGNING_REQUIRED") }
+        #if os(iOS)
+        vault = KeychainStore(group: PhoneKeychain.accessGroup(group, bundleID: Bundle.main.bundleIdentifier))
+        #else
         vault = KeychainStore(group: group)
+        #endif
         #endif
         #if os(iOS)
         platform = "IOS"
@@ -91,7 +112,19 @@ import PrettyLisaCore
         fixtures = false; simulation = false
         #endif
         if let saved = UserDefaults.standard.stringArray(forKey: "methods"), !saved.isEmpty, saved.allSatisfy(Methods.all.contains) { methods = saved }
-        vpn.onChange = { [weak self] in self?.objectWillChange.send() }
+        #if os(iOS)
+        vpn.disconnectPollWindow = 6
+        vpn.onLocalStop = { [weak self] in self?.accountPool.reset() }
+        #endif
+        vpn.onChange = { [weak self] in
+            #if os(iOS)
+            if let self, self.lastTunnelDown != self.vpn.localTunnelDown {
+                self.lastTunnelDown = self.vpn.localTunnelDown
+                self.accountPool.reset()
+            }
+            #endif
+            self?.objectWillChange.send()
+        }
         vpn.onAuthorizationLost = { [weak self] in self?.error = "REAUTH_REQUIRED"; self?.needsSignIn = true }
         #if DEBUG && targetEnvironment(simulator)
         simulator.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -109,8 +142,17 @@ import PrettyLisaCore
     var connection: ConnectionState { controller.state }
     var deviceLimited: Bool { profile?.deviceLimited == true }
     func reconcileIfAllowed() async {
-        guard profile != nil, !deviceLimited else { return }
+        guard profile != nil, !deviceLimited, !Task.isCancelled else { return }
+        #if os(iOS)
+        guard !signingOut, !needsSignIn else { return }
+        if stopPending {
+            if !vpn.busy { await disconnect() }
+        } else {
+            await vpn.reconcile(skipIdlePhone: true)
+        }
+        #else
         await vpn.reconcile()
+        #endif
     }
     func perform(_ action: @escaping () async throws -> Void) {
         guard !busy else { return }
@@ -122,11 +164,15 @@ import PrettyLisaCore
         }
     }
     private func handle(_ failure: Error) {
+        guard !(failure is CancellationError) else { return }
         let value = failure as? ClientError
         error = value?.code ?? "NETWORK_UNCERTAIN"
         if value?.terminal == true || value?.status == 401 { needsSignIn = true }
     }
     func restore() async {
+        #if os(iOS)
+        defer { restoring = false }
+        #endif
         #if DEBUG
         if fixtures {
             do {
@@ -146,35 +192,101 @@ import PrettyLisaCore
         }
         #endif
         do {
-            backendVersion = try? WireJSON.decode(BackendVersion.self, from: await session.api.data("version")).application_version
-            if try await session.hasCredentials() { try await refresh(); await reconcileIfAllowed() }
+            #if os(iOS)
+            hasLocalSession = try await session.hasCredentials()
+            #if !targetEnvironment(simulator)
+            try await vpn.inspectPhoneTunnel(stopRequested: stopPending)
+            #endif
+            Task { await loadVersion() }
+            if hasLocalSession {
+                try await refresh()
+                Task { await reconcileIfAllowed() }
+            }
+            #else
+            await loadVersion()
+            hasLocalSession = try await session.hasCredentials()
+            if hasLocalSession { try await refresh(); await reconcileIfAllowed() }
+            #endif
         } catch { handle(error) }
     }
+    private func loadVersion() async {
+        backendVersion = try? WireJSON.decode(BackendVersion.self, from: await session.api.data("version")).application_version
+    }
     func requestOTP(_ email: String) {
-        perform { try await self.session.requestOTP(email: email.trimmingCharacters(in: .whitespacesAndNewlines)); self.otpSent = true }
+        #if os(iOS)
+        guard !otpSent || (resend?.remaining() ?? 0) == 0 else { return }
+        #endif
+        perform {
+            try await self.session.requestOTP(email: email.trimmingCharacters(in: .whitespacesAndNewlines))
+            #if os(iOS)
+            self.resend = PhoneResend()
+            #endif
+            self.otpSent = true
+        }
     }
     func login(email: String, code: String) {
         perform {
             // Stop the previous identity's tunnel before replacing credentials. A revoked/expired
             // session may prevent remote cleanup, but cannot justify keeping its local tunnel up.
+            #if os(iOS)
+            await self.vpn.prepareAccountChange()
+            #else
             await self.vpn.disconnect()
+            #endif
             guard self.vpn.localTunnelDown else { throw ClientError("TUNNEL_STOP_FAILED") }
             try await self.session.login(email: email.trimmingCharacters(in: .whitespacesAndNewlines), code: code,
                                          installation: self.vault.installationID(), platform: self.platform, name: "PrettyLisaVPN " + self.platform)
             self.resetAccount()
-            self.needsSignIn = false
-            try await self.refresh(); await self.reconcileIfAllowed()
+            self.hasLocalSession = true
+            try await self.refresh()
+            #if os(iOS)
+            Task { await self.reconcileIfAllowed() }
+            #else
+            await self.reconcileIfAllowed()
+            #endif
         }
     }
     func refresh() async throws {
         if fixtures { return }
+        let epoch = messageEpoch
         let current = try WireJSON.decode(Profile.self, from: await session.request("me"))
+        try Task.checkCancellation()
+        guard epoch == messageEpoch else { throw CancellationError() }
         guard ["FREE", "PREMIUM", "PLATINUM"].contains(current.plan), (0...5).contains(current.active_device_count) else { throw ClientError("INVALID_RESPONSE") }
+        #if os(iOS)
+        // Publish the profile after locations so optional inbox and preference
+        // requests cannot take the session gate ahead of the country picker.
+        guard !signingOut else { throw CancellationError() }
+        if profile?.id != current.id {
+            traffic = try PhoneTrafficStore(owner: current.id).load(restoring: restoring)
+        }
+        #else
         profile = current
-        if deviceLimited { countries = nil; messages = []; billing = nil; return }
-        countries = try WireJSON.decode(Countries.self, from: await session.request("vpn/countries"))
+        #endif
+        if current.deviceLimited { profile = current; countries = nil; messages = []; billing = nil; return }
+        do {
+            let loaded = try WireJSON.decode(Countries.self, from: await session.request("vpn/countries"))
+            try Task.checkCancellation()
+            guard epoch == messageEpoch else { throw CancellationError() }
+            countries = loaded
+            #if os(iOS)
+            homeUnavailable = false
+            profile = current
+            #endif
+        } catch let failure as ClientError where failure.isTransportFailure {
+            #if os(iOS)
+            guard !Task.isCancelled, epoch == messageEpoch else { throw CancellationError() }
+            homeUnavailable = true
+            profile = current
+            #else
+            throw failure
+            #endif
+        }
     }
     func loadMessages() async {
+        #if os(iOS)
+        guard !signingOut else { return }
+        #endif
         messageNow = Date()
         guard profile != nil, !needsSignIn, !deviceLimited, !fixtures, !messagesLoading,
               !messagesLoaded || popupMessage?.requiresLink == true,
@@ -207,20 +319,34 @@ import PrettyLisaCore
         if message.dismissal_mode == .once { acknowledge(message) } else { deferMessage(message) }
     }
     func loadPage() async {
-        guard profile != nil, !fixtures else { return }
+        guard profile != nil, !fixtures, !Task.isCancelled else { return }
+        let epoch = messageEpoch
         if deviceLimited && ![.home, .devices, .settings].contains(page) { page = .home; return }
         do {
             switch page {
             case .devices:
                 try await activateDevice()
-                devices = try WireJSON.decode([Device].self, from: await session.request("devices"))
+                let loaded = try WireJSON.decode([Device].self, from: await session.request("devices"))
+                guard epoch == messageEpoch, !Task.isCancelled else { return }
+                devices = loaded
             case .subscription:
                 let value = try WireJSON.decode(BillingOverview.self, from: await session.request("billing/overview"))
-                try value.validate(); billing = value
+                try value.validate()
+                guard epoch == messageEpoch, !Task.isCancelled else { return }
+                billing = value
             case .home: try await refresh(); await reconcileIfAllowed()
             default: break
             }
-        } catch { handle(error) }
+        } catch {
+            guard epoch == messageEpoch, !Task.isCancelled else { return }
+            #if os(iOS)
+            if page == .home, (error as? ClientError)?.isTransportFailure == true {
+                homeUnavailable = true
+                return
+            }
+            #endif
+            handle(error)
+        }
     }
     private func activateDevice() async throws {
         guard deviceLimited else { return }
@@ -230,6 +356,38 @@ import PrettyLisaCore
         } catch let failure as ClientError where failure.code == "device_limit_reached" { }
         try await refresh()
     }
+    #if os(iOS)
+    struct CodeReply: Decodable {
+        let kind: String
+        let months: Int?
+        let paid_until: String?
+    }
+    func applyCode(_ code: String, redeem: Bool, open: @escaping (URL) -> Void, result: @escaping (CodeReply?) -> Void) {
+        guard !deviceLimited, !fixtures, let owner = profile?.id else { return }
+        perform {
+            do {
+                let body = ["code": code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), "language": CheckoutContext.current.language]
+                let data = try await self.session.request(redeem ? "billing/codes/redeem" : "billing/codes/preview", method: "POST", body: WireJSON.encode(body))
+                guard self.profile?.id == owner else { return }
+                let reply = try WireJSON.decode(CodeReply.self, from: data)
+                if !redeem, reply.kind == "promo" {
+                    let portal = try WireJSON.decode(BillingPortal.self, from: data)
+                    open(try portal.validatedURL(websiteOrigin: self.websiteOrigin))
+                    return
+                }
+                guard reply.kind == "gift", [1, 3, 12, 1200].contains(reply.months ?? 0), reply.paid_until != nil else { throw ClientError("INVALID_RESPONSE") }
+                result(reply)
+                if redeem {
+                    await self.loadPage()
+                    try? await self.refresh()
+                }
+            } catch {
+                result(nil)
+                if let failure = error as? ClientError, failure.terminal || failure.status == 401 { throw failure }
+            }
+        }
+    }
+    #endif
     func openBillingPortal(cancel: Bool = false, card: String? = nil, _ open: @escaping (URL) -> Void) {
         guard !deviceLimited else { return }
         guard !fixtures else { error = "FIXTURE_NO_PAYMENT"; return }
@@ -248,6 +406,9 @@ import PrettyLisaCore
     }
 
     func syncPreferences() async {
+        #if os(iOS)
+        guard !signingOut else { return }
+        #endif
         guard let owner = profile?.id, !fixtures, !simulation, !deviceLimited, !needsSignIn else { return }
         let local = traffic
         let order = methods
@@ -261,8 +422,15 @@ import PrettyLisaCore
             let next = try rules.resolve(local, catalog: catalog)
             guard profile?.id == owner, traffic == local, methods == order, connection == .disconnected,
                   !deviceLimited, !Task.isCancelled else { return }
+            #if os(iOS)
+            var synced = next
+            synced.phoneServicesSaved = true
+            try PhoneTrafficStore(owner: owner).save(synced)
+            traffic = synced
+            #else
             UserDefaults.standard.set(try JSONEncoder().encode(next), forKey: "traffic:v1")
             traffic = next
+            #endif
             saveMethods(rules.methods.isEmpty ? Methods.all : rules.methods)
         } catch { /* Retry after the next foreground heartbeat. */ }
     }
@@ -275,6 +443,9 @@ import PrettyLisaCore
     }
     func connect() {
         guard !deviceLimited else { return }
+        #if os(iOS)
+        guard !stopPending || fixtures else { error = "CLEANUP_UNCONFIRMED"; return }
+        #endif
         if simulation {
             controller.connect(country: country, methods: methods)
             return
@@ -288,17 +459,75 @@ import PrettyLisaCore
         #endif
     }
     func disconnect() async {
+        #if os(iOS)
+        if !fixtures && !simulation { stopPending = true }
+        #endif
         await controller.disconnect()
+        #if os(iOS)
+        if !fixtures && !simulation && connection == .disconnected { stopPending = false }
+        #endif
     }
-    func saveTraffic(_ selection: TrafficSelection) {
+
+    #if os(iOS)
+    func retryPhoneRestore(disconnectFirst: Bool) {
         perform {
+            if disconnectFirst { await self.disconnect() }
+            if self.backendVersion == nil { Task { await self.loadVersion() } }
+            self.accountPool.reset()
+            try await self.refresh()
+            Task { await self.reconcileIfAllowed() }
+        }
+    }
+
+    func seedTrafficIfNeeded() async {
+        guard let owner = profile?.id, !deviceLimited, !fixtures, traffic.needsPhoneDefaults,
+              traffic.mode == .all || connection == .disconnected else { return }
+        let original = traffic
+        do {
+            let seeded = try original.seededForPhone(from: await trafficCatalog())
+            guard !Task.isCancelled, profile?.id == owner, !signingOut, !busy, traffic == original,
+                  original.mode == .all || (connection == .disconnected && !vpn.busy) else { return }
+            try PhoneTrafficStore(owner: owner).save(seeded)
+            traffic = seeded
+        } catch { /* Retry on the next visit or when a selective mode is chosen. */ }
+    }
+    #endif
+
+    func saveTraffic(_ draft: TrafficSelection, editedServices: Bool = false) {
+        let owner = profile?.id
+        perform {
+            #if os(iOS)
+            var selection = draft
+            if editedServices { selection.phoneServicesSaved = true }
+            if selection.needsPhoneDefaults && selection.mode != .all && !self.fixtures {
+                selection = try await selection.seededForPhone(from: self.trafficCatalog())
+            }
+            #else
+            let selection = draft
+            #endif
             _ = try selection.policy()
             // Fixture accounts cannot start a real tunnel or authenticate cleanup.
             // Simulator lifecycle tests still exercise their injected controller.
+            #if os(iOS)
+            if self.simulation || (!self.fixtures && (!self.vpn.canForgetPhoneSession || self.stopPending)) {
+                await self.disconnect()
+            } else if !self.fixtures {
+                self.vpn.resetPhoneAccount()
+            }
+            #else
             if !self.fixtures || self.simulation { await self.disconnect() }
+            #endif
             guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") }
-            let data = try JSONEncoder().encode(selection)
-            UserDefaults.standard.set(data, forKey: "traffic:v1")
+            guard let owner, self.profile?.id == owner else { throw CancellationError() }
+            #if os(iOS)
+            if self.fixtures {
+                UserDefaults.standard.set(try JSONEncoder().encode(selection), forKey: "traffic:v1")
+            } else {
+                try PhoneTrafficStore(owner: owner).save(selection)
+            }
+            #else
+            UserDefaults.standard.set(try JSONEncoder().encode(selection), forKey: "traffic:v1")
+            #endif
             self.traffic = selection
         }
     }
@@ -310,15 +539,48 @@ import PrettyLisaCore
     }
     func logout() {
         perform {
+            #if os(iOS)
+            self.signingOut = true
+            defer { self.signingOut = false }
+            await self.vpn.prepareAccountChange()
+            if case .failed(let reason) = self.connection, ClientError(reason).isTransportFailure,
+               self.vpn.canForgetPhoneSession {
+                self.logoutRecovery = true
+                return
+            }
+            guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") }
+            do { try await self.session.logout(verifyLostResponse: true) }
+            catch let failure as ClientError where failure.isTransportFailure {
+                self.logoutRecovery = true
+                return
+            }
+            #else
             if !self.deviceLimited { await self.disconnect() }
             guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") }
-            try await self.session.logout(); self.resetAccount()
+            try await self.session.logout()
+            #endif
+            self.resetAccount()
         }
     }
+    #if os(iOS)
+    func confirmLocalLogout() {
+        perform {
+            guard self.vpn.canForgetPhoneSession else {
+                throw ClientError("CLEANUP_UNCONFIRMED")
+            }
+            try await self.session.forget()
+            self.resetAccount()
+        }
+    }
+    #endif
     func forget() {
         perform {
             // Explicit local reset never claims that server-side logout or quota release succeeded.
+            #if os(iOS)
+            await self.vpn.prepareAccountChange()
+            #else
             if !self.deviceLimited { await self.disconnect() }
+            #endif
             guard self.vpn.localTunnelDown else { throw ClientError("TUNNEL_STOP_FAILED") }
             try await self.session.forget(); self.resetAccount()
         }
@@ -328,14 +590,26 @@ import PrettyLisaCore
         messagesLoading = false; messageAttempt = .distantPast; messageError = false; messageBusy = false
         profile = nil; billing = nil; devices = []; messages = []; countries = nil
         supportRequest = nil; supportImages = []; supportReceipt = nil; supportFrozen = false
-        otpSent = false; needsSignIn = false; page = .home
+        #if os(iOS)
+        vpn.resetPhoneAccount()
+        stopPending = false
+        country = "AUTO"
+        traffic = TrafficSelection()
+        homeUnavailable = false; logoutRecovery = false; resend = nil
+        #endif
+        otpSent = false; needsSignIn = false; hasLocalSession = false; page = .home
     }
     func revoke(_ device: Device) {
         perform {
             if device.is_current && !self.deviceLimited { await self.disconnect(); guard self.connection == .disconnected else { throw ClientError("CLEANUP_UNCONFIRMED") } }
             _ = try await self.session.request("devices/" + device.id.uuidString.lowercased(), method: "DELETE")
             if device.is_current { try await self.session.forget(); self.resetAccount() }
-            else { await self.loadPage() }
+            else {
+                #if os(iOS)
+                self.devices.removeAll { $0.id == device.id }
+                #endif
+                await self.loadPage()
+            }
         }
     }
     private func sendMessageTarget(_ message: AccountMessage, kind: String) async throws {
@@ -391,6 +665,7 @@ import PrettyLisaCore
             try await self.sendSavedSupport()
         }
     }
+    var supportID: UUID? { supportReceipt?.request_id ?? supportRequest?.request_id }
     private var supportKey: String { "support-" + (profile?.id.uuidString ?? "signed-out") }
     private struct SupportJournal: Codable { let report: SupportReport; let images: [SupportImage] }
     func recoverSupport() async {
@@ -401,12 +676,14 @@ import PrettyLisaCore
                 supportRequest = saved.report; supportImages = saved.images; supportFrozen = true
             }
             try await supportStatus()
-        } catch { self.error = (error as? ClientError)?.code ?? "NETWORK_UNCERTAIN" }
+        } catch is CancellationError { return }
+        catch { self.error = (error as? ClientError)?.code ?? "NETWORK_UNCERTAIN" }
     }
     private func sendSavedSupport() async throws {
         guard let request = supportRequest else { return }
         let body = try request.multipart(images: supportImages)
         let receipt = try WireJSON.decode(SupportReceipt.self, from: await session.request("support/requests", method: "POST", body: body.body, headers: ["Content-Type": body.contentType]))
+        guard supportRequest?.request_id == request.request_id else { throw CancellationError() }
         try acceptSupport(receipt, expectedID: request.request_id)
     }
     private func acceptSupport(_ receipt: SupportReceipt, expectedID: UUID) throws {
@@ -417,14 +694,25 @@ import PrettyLisaCore
         supportReceipt = receipt; supportFrozen = true; supportImages = []; supportRequest = nil
     }
     func supportStatus() async throws {
-        if supportReceipt == nil, let data = try vault.data(supportKey + "-receipt") { supportReceipt = try WireJSON.decode(SupportReceipt.self, from: data) }
+        if supportReceipt == nil, let data = try vault.data(supportKey + "-receipt") {
+            supportReceipt = try WireJSON.decode(SupportReceipt.self, from: data)
+            supportFrozen = true
+        }
         guard let id = supportRequest?.request_id ?? supportReceipt?.request_id else { return }
         do {
             let receipt = try WireJSON.decode(SupportReceipt.self, from: await session.request("support/requests/" + id.uuidString.lowercased()))
+            guard supportID == id else { throw CancellationError() }
             try acceptSupport(receipt, expectedID: id)
         } catch let error as ClientError where error.code == "SUPPORT_NOT_FOUND" {
-            if supportRequest != nil { try await sendSavedSupport() } else { throw error }
+            guard supportRequest?.request_id == id else { throw error }
+            #if !os(iOS)
+            try await sendSavedSupport()
+            #endif
         }
+    }
+    func retrySupport() {
+        guard supportRequest != nil, !fixtures else { return }
+        perform { try await self.sendSavedSupport() }
     }
     func newSupport() {
         guard supportReceipt != nil else { return }
@@ -441,7 +729,10 @@ import PrettyLisaCore
 }
 
 func L(_ key: String) -> String {
-    let language = UserDefaults.standard.string(forKey: "language") ?? "system"
+    localized(key, language: UserDefaults.standard.string(forKey: "language") ?? "system")
+}
+
+func localized(_ key: String, language: String) -> String {
     let bundle = language == "system" ? Bundle.main : Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
     return bundle.localizedString(forKey: key, value: nil, table: nil)
 }

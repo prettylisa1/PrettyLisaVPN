@@ -8,11 +8,27 @@ public protocol HTTPTransport: Sendable {
 }
 
 public final class SecureHTTPTransport: NSObject, HTTPTransport, URLSessionTaskDelegate, @unchecked Sendable {
+    #if os(iOS)
+    public static let supportProgress = Notification.Name("PrettyLisaVPN.supportUpload")
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                           totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard task.originalRequest?.url?.path == "/support/requests", totalBytesExpectedToSend > 0 else { return }
+        NotificationCenter.default.post(name: Self.supportProgress, object: nil,
+                                        userInfo: ["percent": Int(totalBytesSent * 100 / totalBytesExpectedToSend)])
+    }
+    #endif
+
     public func urlSession(_ session: URLSession, task: URLSessionTask,
                            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                            completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
+        let session = Self.makeSession(delegate: self)
+        defer { session.invalidateAndCancel() }
+        return try await Self.execute(request, in: session)
+    }
+
+    static func makeSession(delegate: SecureHTTPTransport) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -21,8 +37,10 @@ public final class SecureHTTPTransport: NSObject, HTTPTransport, URLSessionTaskD
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 30
         // A new pool is essential after routes change; an old HTTPS socket is not tunnel proof.
-        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
+        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    }
+
+    static func execute(_ request: URLRequest, in session: URLSession) async throws -> (Data, Int) {
         do {
             let (data, response) = try await session.data(for: request)
             guard data.count <= 1_048_576, let http = response as? HTTPURLResponse else { throw ClientError("INVALID_RESPONSE") }
@@ -42,7 +60,9 @@ public struct API: Sendable {
     public init(base: URL, transport: any HTTPTransport = SecureHTTPTransport()) throws {
         guard base.scheme == "https", base.host != nil, base.user == nil, base.password == nil,
               base.query == nil, base.fragment == nil else { throw ClientError("INVALID_API_URL") }
-        self.base = base; self.transport = transport
+        self.base = base
+        self.transport = base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "https://api.prettylisavpn.com"
+            ? APIFailoverTransport(upstream: transport) : transport
     }
     public func data(_ path: String, method: String = "GET", body: Data? = nil, token: String? = nil,
                      headers: [String: String] = [:], query: [URLQueryItem] = []) async throws -> Data {

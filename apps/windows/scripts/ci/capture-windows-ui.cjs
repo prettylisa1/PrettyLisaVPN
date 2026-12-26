@@ -1013,6 +1013,26 @@ async function main() {
   if ((await page.getByLabel("цена в рублях").locator("del").count()) !== 1)
     throw new Error("Backend discount must be shown");
   await screenshot("05a-subscription-free");
+  const giftToggle = page.locator(".gift-entry summary");
+  if (
+    !(await giftToggle.evaluate((node) =>
+      Boolean(
+        document.querySelector(".plan-buy")?.compareDocumentPosition(node) &
+        node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ))
+  )
+    throw new Error("Gift control must follow the purchase offer");
+  await giftToggle.click();
+  await page.locator(".gift-entry input").waitFor();
+  await page
+    .locator(".gift-entry")
+    .evaluate((node) => node.scrollIntoView({ block: "end" }));
+  await screenshot("05a-gift-code");
+  await giftToggle.click();
+  await page
+    .locator(".subscription-scroll")
+    .evaluate((node) => node.scrollTo(0, 0));
   async function openWebsitePayment(name = "купить") {
     await page.evaluate(() => {
       delete document.documentElement.dataset.paymentReviewUrl;

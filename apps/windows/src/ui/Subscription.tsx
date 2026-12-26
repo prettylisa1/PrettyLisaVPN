@@ -1,3 +1,7 @@
+import {
+  CodeEntry,
+  labels,
+} from "../../../../packages/client-routing/CodeEntry";
 import { PackagePicker } from "../../../../packages/client-routing/PackagePicker";
 import { visibleCards } from "../../../../packages/client-routing/nativeCards";
 import { GuestSubscription } from "./GuestSubscription";
@@ -60,6 +64,7 @@ function SubscriptionContent() {
   const currency = offerCurrency(getLanguage());
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<BillingOperation | null>(null);
+  const [giftNotice, setGiftNotice] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const inFlight = useRef(false);
   const current = useRef(active);
@@ -264,6 +269,43 @@ function SubscriptionContent() {
     }
   }
 
+  const codeEntry = billing?.code &&
+    !data?.lifetime &&
+    data?.plan !== "PLATINUM" && (
+      <CodeEntry
+        key={active.userId}
+        language={getLanguage()}
+        blocked={data?.auto_renew ? "renew" : pending ? "pending" : undefined}
+        run={async (code, redeem) => {
+          const controller = new AbortController();
+          requests.current.add(controller);
+          try {
+            const result = await billing.code!(
+              active.accessToken,
+              controller.signal,
+              code,
+              redeem,
+            );
+            if (
+              controller.signal.aborted ||
+              current.current?.sessionId !== active.sessionId
+            )
+              throw new Error();
+            if (result.kind === "promo") {
+              if (!paymentBrowser) throw new Error();
+              await paymentBrowser.open(result.url);
+              portalOpened.current = true;
+            } else if (redeem) {
+              setGiftNotice(labels[getLanguage()][3]);
+              setAttempt((v) => v + 1);
+            }
+            return result;
+          } finally {
+            requests.current.delete(controller);
+          }
+        }}
+      />
+    );
   return (
     <section className="subscription-page" aria-labelledby="subscription-title">
       <Link className="settings-back" to="/settings">
@@ -283,6 +325,7 @@ function SubscriptionContent() {
         </button>
       </div>
       <div className="subscription-scroll">
+        {giftNotice && <p role="status">{giftNotice}</p>}
         {active?.plan === "FREE" &&
           location.state?.freeQuotaExhausted === true && (
             <p role="status" className="free-quota-notice">
@@ -290,6 +333,33 @@ function SubscriptionContent() {
             </p>
           )}
         {loading ? <p role="status">{t("загружаем подписку…")}</p> : null}
+        {!loading && !!cards.length && (
+          <PackagePicker
+            cards={cards}
+            language={getLanguage()}
+            previewOnly={cards[0].currency !== currency}
+            disabled={disabled || (pending && !data?.pending_operation_id)}
+            label={t(paid ? "продлить подписку" : "купить")}
+            unavailable={t("в этой валюте оплата недоступна")}
+            onPay={(id) => void openPortal(false, id)}
+          />
+        )}
+        {!!cards.length && !loading && codeEntry}
+        {!paid && !loading && !cards.length && (
+          <PlanComparison
+            afterPurchase={codeEntry}
+            plan={data?.plan ?? active.plan}
+            offer={offer ?? referenceOffer}
+            currency={currency}
+            busy={disabled}
+            buyLabel={
+              (data?.plan ?? active.plan) !== "PREMIUM" || newContract
+                ? "купить"
+                : "продлить подписку"
+            }
+            onBuy={() => void openPortal()}
+          />
+        )}
         {!paid && (
           <div className="current-plan-summary">
             <span>{t("ваш тариф")}</span>
@@ -306,6 +376,21 @@ function SubscriptionContent() {
             className="billing-card subscription-details"
             aria-label={t("тариф и стоимость")}
           >
+            {!cards.length && !data.lifetime && (
+              <button
+                type="button"
+                className="billing-primary"
+                disabled={disabled || pending}
+                onClick={() => void openPortal()}
+              >
+                {t(
+                  newContract || data.plan !== "PREMIUM"
+                    ? "купить"
+                    : "продлить подписку",
+                )}
+              </button>
+            )}
+            {!cards.length && codeEntry}
             <header className="subscription-plan-heading">
               <span>{t("ваш тариф")}</span>
               <h2 className="plan-name">{planLabel(data.plan)}</h2>
@@ -314,20 +399,26 @@ function SubscriptionContent() {
               )}
             </header>
             <div className="subscription-access">
-              <p>
-                {t("доступ до")}{" "}
-                <time dateTime={data.paid_until!}>
-                  {dateLabel(data.paid_until!)}
-                </time>
-              </p>
-              <p>
-                {t(
-                  `осталось дней: ${remainingPaidDays(data.paid_until!, now)}`,
-                )}
-              </p>
+              {data.lifetime ? (
+                <p>{labels[getLanguage()][5]}</p>
+              ) : (
+                <>
+                  <p>
+                    {t("доступ до")}{" "}
+                    <time dateTime={data.paid_until!}>
+                      {dateLabel(data.paid_until!)}
+                    </time>
+                  </p>
+                  <p>
+                    {t(
+                      `осталось дней: ${remainingPaidDays(data.paid_until!, now)}`,
+                    )}
+                  </p>
+                </>
+              )}
             </div>
             <dl className="subscription-facts">
-              {(data.plan !== "PLATINUM" || displayPrice) && (
+              {!data.lifetime && (data.plan !== "PLATINUM" || displayPrice) && (
                 <div>
                   <dt>{t("стоимость подписки:")}</dt>
                   <dd>
@@ -391,26 +482,12 @@ function SubscriptionContent() {
                 {t("цена закреплена до отмены подписки и нового оформления")}
               </p>
             )}
-            {newContract && data.plan !== "PLATINUM" && (
+            {!data.lifetime && newContract && data.plan !== "PLATINUM" && (
               <p>
                 {t(
                   "списаний больше не будет. новую подписку можно оформить по текущей цене",
                 )}
               </p>
-            )}
-            {!cards.length && (
-              <button
-                type="button"
-                className="billing-primary"
-                disabled={disabled || pending}
-                onClick={() => void openPortal()}
-              >
-                {t(
-                  newContract || data.plan !== "PREMIUM"
-                    ? "купить"
-                    : "продлить подписку",
-                )}
-              </button>
             )}
             {data.provider_mode === "LIVE" &&
               data.payment_operations_available &&
@@ -425,31 +502,6 @@ function SubscriptionContent() {
                 </button>
               )}
           </section>
-        )}
-        {!loading && !!cards.length && (
-          <PackagePicker
-            cards={cards}
-            language={getLanguage()}
-            previewOnly={cards[0].currency !== currency}
-            disabled={!!(disabled || pending)}
-            label={t(paid ? "продлить подписку" : "купить")}
-            unavailable={t("в этой валюте оплата недоступна")}
-            onPay={(id) => void openPortal(false, id)}
-          />
-        )}
-        {!paid && !loading && !cards.length && (
-          <PlanComparison
-            plan={data?.plan ?? active.plan}
-            offer={offer ?? referenceOffer}
-            currency={currency}
-            busy={disabled}
-            buyLabel={
-              (data?.plan ?? active.plan) !== "PREMIUM" || newContract
-                ? "купить"
-                : "продлить подписку"
-            }
-            onBuy={() => void openPortal()}
-          />
         )}
         {pending ? (
           <div className="billing-pending" role="status">
