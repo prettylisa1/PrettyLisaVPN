@@ -167,6 +167,12 @@ jobs:
         working-directory: apps/android
     steps:
       - uses: actions/checkout@v5
+      - name: Reserve space for release APKs and the emulator system image
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
