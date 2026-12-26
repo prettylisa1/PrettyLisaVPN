@@ -95,7 +95,11 @@ Disallow: /
 		path /downloads/android.apk /downloads/android-sources.tar.gz /downloads/android-tv-universal.apk /downloads/android-tv-sources.tar.gz /downloads/index.json /downloads/chrome-connect-windows.exe /downloads/chrome-connect-macos.pkg /downloads/chrome-connect-linux-amd64.deb /downloads/chrome-connect-linux-arm64.deb /downloads/chrome-connect-linux-amd64.rpm /downloads/chrome-connect-linux-arm64.rpm /downloads/chrome-sources.tar.gz /downloads/windows.exe /downloads/windows-sources.tar.gz /downloads/windows-licenses.txt
 	}
 	handle @client_downloads {
-		uri strip_prefix /downloads
+		# The testing publisher installs its verified universal build as android-tv.apk.
+		@testing_tv {
+			host test.prettylisavpn.com
+			path /downloads/android-tv-universal.apk
+		}
 		root * /srv/client-downloads/current
 		header {
 			Cache-Control "no-store"
@@ -104,7 +108,11 @@ Disallow: /
 		}
 		@binary path /downloads/android.apk /downloads/android-sources.tar.gz /downloads/android-tv-universal.apk /downloads/android-tv-sources.tar.gz /downloads/chrome-connect-windows.exe /downloads/chrome-connect-macos.pkg /downloads/chrome-connect-linux-amd64.deb /downloads/chrome-connect-linux-arm64.deb /downloads/chrome-connect-linux-amd64.rpm /downloads/chrome-connect-linux-arm64.rpm /downloads/chrome-sources.tar.gz /downloads/windows.exe /downloads/windows-sources.tar.gz
 		header @binary Content-Disposition "attachment"
-		file_server
+		route {
+			rewrite @testing_tv /downloads/android-tv.apk
+			uri strip_prefix /downloads
+			file_server
+		}
 	}
 	# A same-origin noscript image never contacts production analytics on test hosts.
 	@yandex_noscript {
@@ -123,7 +131,7 @@ Disallow: /
 	redir @old_setup /#download 308
 	@website {
 		method GET HEAD
-		path / /account /account/* /en /en/* /de /de/* /fr /fr/* /es /es/* /zh /zh/* /download /download/* /legal /legal/* /404 /404/* /assets/* /robots.txt /sitemap.xml /build-identity.json /shop-verification-xO2ZZeK02A.txt /yandex_457093ed2da9a3f7.html
+		path / /account /account/* /gifts /gifts/* /en /en/* /de /de/* /fr /fr/* /es /es/* /zh /zh/* /download /download/* /legal /legal/* /404 /404/* /assets/* /robots.txt /sitemap.xml /build-identity.json /shop-verification-xO2ZZeK02A.txt /yandex_457093ed2da9a3f7.html
 	}
 	handle @website {
 		root * /srv/public-website/current

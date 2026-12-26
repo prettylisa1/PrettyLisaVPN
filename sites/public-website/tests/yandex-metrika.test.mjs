@@ -100,7 +100,7 @@ test("Metrika never initializes on test hosts or localized account/payment route
 
 test("only public pages contain the counter and same-origin noscript fallback", () => {
   for (const [route, html] of pages()) {
-    const expected = route.includes("/account/") ? 0 : 1;
+    const expected = /\/(account|gifts)\//.test(route) ? 0 : 1;
     assert.equal(
       html.split('src="/assets/yandex-metrika.js"').length - 1,
       expected,

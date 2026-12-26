@@ -3,7 +3,7 @@ export function releaseMetadata(index, platform, language = "en") {
   if (!["android", "windows", "chrome", "android-tv"].includes(platform) || index?.schema !== 1)
     return null;
   const client = index.clients?.[platform];
-  const data = platform === "android-tv"
+  const data = platform === "android-tv" && client?.abi !== "universal"
     ? { version: client?.version, bytes: client?.universal?.bytes, sha256: client?.universal?.sha256 }
     : client;
   if (

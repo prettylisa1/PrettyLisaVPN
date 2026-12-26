@@ -129,6 +129,7 @@ class PlategaPort(Protocol):
         email: str,
         *,
         website_origin: str | None = None,
+        gift: bool = False,
     ) -> CreatedPayment: ...
     async def create(
         self, operation_id: UUID, amount_minor: int, email: str, *, interval_months: int = 1
@@ -341,6 +342,7 @@ class PlategaAPI:
         email: str,
         *,
         website_origin: str | None = None,
+        gift: bool = False,
     ) -> CreatedPayment:
         origin = website_origin or self.website_origin
         if origin not in ("https://prettylisavpn.com", "https://test.prettylisavpn.com"):
@@ -356,8 +358,12 @@ class PlategaAPI:
                 "description": description_for(operation_id),
                 "payload": str(operation_id),
                 "metadata": {"user_email": email, "userId": str(account_id)},
-                "return": f"{origin}/account/success/?operation={operation_id}",
-                "failedUrl": f"{origin}/account/failure/?operation={operation_id}",
+                "return": f"{origin}/gifts/?order={operation_id}"
+                if gift
+                else f"{origin}/account/success/?operation={operation_id}",
+                "failedUrl": f"{origin}/gifts/?order={operation_id}"
+                if gift
+                else f"{origin}/account/failure/?operation={operation_id}",
             },
         )
         try:

@@ -1,6 +1,7 @@
 """Email delivery port and application-facing errors."""
 
 from typing import Protocol
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -8,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class OutboundEmail(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    certificate_pdf: bytes | None = Field(default=None, repr=False, exclude=True)
+    certificate_id: UUID | None = None
     recipient: str = Field(min_length=3, max_length=320)
     subject: str = Field(min_length=1, max_length=200)
     text_body: str = Field(min_length=1, repr=False)

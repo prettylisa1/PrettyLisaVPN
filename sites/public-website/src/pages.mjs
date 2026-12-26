@@ -96,7 +96,7 @@ function shell(lang, route, content) {
   const t = locales[lang],
     home = routeFor(lang);
   const localizedRoute = routeFor(lang, route);
-  const publicAnalytics = !/^\/(account|payment)(\/|$)/.test(route);
+  const publicAnalytics = !/^\/(account|payment|gifts)(\/|$)/.test(route);
   const metrikaScript = publicAnalytics
     ? '<script src="/assets/yandex-metrika.js"></script>'
     : "";
@@ -128,6 +128,55 @@ function paymentNotice(lang) {
   const p = locales[lang].pricing;
   return `<aside class="payment-notice" id="payment-unavailable"><h2>${text(p.manage)}</h2><p>${text(p.terms)}</p><a class="button" href="${routeFor(lang, "/account/")}">${text(p.manage)}</a></aside>`;
 }
+function giftOffers(lang) {
+  const { gift } = locales[lang];
+  // RUB quotes are verified by the server before checkout.
+  return [
+    [gift.month, 1, [399, 499], [4.99, 7]],
+    [gift.quarter, 3, [999, 1497], [11.99, 21]],
+    [gift.year, 12, [3499, 5988], [43.99, 84]],
+    [gift.lifetime, 1200, [7499], [100]],
+  ];
+}
+
+function giftPage(lang) {
+  const { gift, nav } = locales[lang];
+  const currencies = ["RUB", "USD"];
+  const picker = currencies.map(currency =>
+    `<label><input type="radio" name="gift-currency" value="${currency}"${currency === "RUB" ? " checked" : ""}><span>${currency}</span></label>`
+  ).join("");
+  const rows = giftOffers(lang).map(([label, months, rub, usd]) => {
+    const prices = [rub, usd].map(([total, original], index) => {
+      const currency = currencies[index];
+      const format = (amount, digits) => new Intl.NumberFormat(lang, {
+        style:"currency", currency, currencyDisplay:"narrowSymbol",
+        minimumFractionDigits:digits, maximumFractionDigits:digits,
+      }).format(amount);
+      const old = original ? `<del>${format(original,0)}</del>` : "";
+      const price = format(total, Number.isInteger(total) ? 0 : 2);
+      const rate = original ? `${format(total / months, index)}<small>${text(gift.monthly)}</small>` : "";
+      return {currency, old, price, rate};
+    });
+    const details = prices.map(p=>`<span data-gift-price="${p.currency}">${p.old}${p.price}</span>`).join("");
+    const rates = prices.map(p=>`<b data-gift-price="${p.currency}">${p.rate}</b>`).join("");
+    return `<label><input type="radio" name="term" value="${months}" data-minor="${Math.round(rub[0]*100)}"${months === 12 ? " checked" : ""}><span><strong>${text(label)}</strong>${details}</span>${rates}</label>`;
+  }).join("");
+  return shell(lang, "/gifts/", `<article class="gift-page wrap">
+    <a class="back" href="${routeFor(lang)}">${text(nav.home)}</a>
+    <h1>${text(gift.title)}</h1><p>${gift.terms.split("\n").map(text).join("<br>")}</p>
+    <div class="gift-currency">${picker}</div>
+    <fieldset class="portal-packages"><legend>${text(gift.duration)}</legend><div class="package-rows">${rows}</div></fieldset>
+    <form data-gifts="${escape(JSON.stringify(gift))}" class="ym-disable-keys">
+      <div hidden>
+        <label for="gift-email">${text(gift.email)}</label>
+        <input id="gift-email" type="email" required maxlength="254" autocomplete="email">
+      </div>
+      <button class="button" type="submit" disabled>${text(gift.login)}</button>
+      <p class="gift-notice" role="status" aria-live="polite"></p>
+    </form>
+    <a class="text-link" href="${routeFor(lang, "/account/")}">${text(gift.redeem)}</a>
+  </article>`);
+}
 function home(lang) {
   const t = locales[lang];
   return shell(
@@ -138,6 +187,11 @@ function home(lang) {
   <section class="features section wrap" id="features"><div class="section-heading"><h2>${lines(t.features.title)}</h2></div><div class="feature-layout"><div class="feature-copy">${t.features.items.map((item, i) => `<article><span class="feature-number">0${i + 1}</span><div><h3>${text(item.title)}</h3><p>${text(item.text)}</p></div></article>`).join("")}</div>${devicePair(t)}</div></section>
   ${pricing(lang)}
   <section class="platforms-section" id="download"><div class="section wrap"><div class="section-heading"><h2><strong class="account-highlight">${text(t.platforms.account)}</strong> ${text(t.platforms.title)}</h2><p>${text(t.platforms.text)}</p></div><div class="platform-layout"><div class="platform-grid">${platforms.map((p) => platformCard(lang, p)).join("")}</div>${devicePair(t)}</div></div></section>
+  <aside class="gift-card wrap" aria-labelledby="gift-title">
+    <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="27" width="64" height="14" rx="4"/><path d="M14 41v25q0 5 5 5h42q5 0 5-5V41M40 27v44M40 27C8 27 15 3 28 10q8 4 12 17C72 27 65 3 52 10q-8 4-12 17Z"/></svg>
+    <div><h2 id="gift-title">${text(t.gift.banner)}</h2><p>${text(t.gift.description)}</p></div>
+    <a class="button" href="${routeFor(lang, "/gifts/")}">${text(t.gift.action)}</a>
+  </aside>
   <aside class="telegram-card wrap" aria-labelledby="telegram-title"><div class="telegram-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 3.6 18.2 20c-.2 1.1-.9 1.4-1.8.9l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.3-8.4c.4-.4-.1-.6-.6-.3L5.6 13.4.7 11.9c-1.1-.3-1.1-1.1.2-1.6L20.1 2.9c.9-.3 1.7.2 1.4.7Z"/></svg></div><div class="telegram-copy"><h2 id="telegram-title">${text(t.telegram.title)}</h2><p>${text(t.telegram.text)}</p></div><div class="telegram-actions"><span class="telegram-handle">@prettylisavpn</span><a class="button telegram-button" href="https://t.me/prettylisavpn">${text(t.telegram.button)}</a></div></aside>
   <section class="help section wrap" id="help"><div class="section-heading"><h2 class="faq-title">${text(t.help.title)}</h2></div><div class="help-layout"><div class="questions">${t.help.questions.map(({ q, a, links }) => `<details><summary>${text(q)}<span aria-hidden="true">+</span></summary>${faqAnswer(lang, a, links)}</details>`).join("")}</div><aside class="support-card"><img src="/assets/lock.svg" width="36" height="48" alt=""><h3>${text(t.help.contactTitle)}</h3><p>${text(t.help.contactText)}</p><a class="button" href="${mail}">${text(t.help.contactButton)}</a><a class="support-email" href="${mail}">help@prettylisavpn.com</a></aside></div></section>`,
   );
@@ -190,6 +244,7 @@ export function pages() {
   for (const lang of languages) {
     const t = locales[lang];
     result.set(routeFor(lang), home(lang));
+    result.set(routeFor(lang, "/gifts/"), giftPage(lang));
     for (const platform of platforms)
       result.set(
         routeFor(lang, `/download/${platform.id}/`),
@@ -227,7 +282,7 @@ export function pages() {
         shell(
           lang,
           route,
-          `<section class="portal wrap" data-portal aria-live="polite"><h1>${text(locales[lang].pricing.manage)}</h1><p>${text(locales[lang].pricing.loading)}</p></section>`,
+          `<section class="portal wrap" data-portal data-gift-note="${escape(locales[lang].gift.signIn)}" data-gift-offers="${escape(JSON.stringify(giftOffers(lang)))}" aria-live="polite"><h1>${text(locales[lang].pricing.manage)}</h1><p>${text(locales[lang].pricing.loading)}</p></section>`,
         ),
       );
     }

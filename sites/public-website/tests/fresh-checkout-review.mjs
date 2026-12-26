@@ -8,7 +8,9 @@ export async function reviewFreshCheckout(browser, origin) {
   const page = await context.newPage();
   const t = portalCopy.ru, account = randomUUID(), offer = randomUUID();
   const records = new Map(), requests = new Map(), commands = [], visits = [];
-  let commerce = null;
+  let redeemed = false;
+  const monthPromo = randomUUID();
+  let commerce = null, nativeCard = null;
   let current = null, lost = false, renewal = false, rejectRequest = null;
   const create = () => {
     const id = randomUUID();
@@ -32,13 +34,29 @@ export async function reviewFreshCheckout(browser, origin) {
   await page.route("**/api/web/billing/**", async route => {
     const path = new URL(route.request().url()).pathname.split("/api/web/billing")[1];
     const reply = json => route.fulfill({ json });
+    if (path === "/codes/preview" || path === "/codes/redeem") {
+      const body = route.request().postDataJSON();
+      if (body.code === "EXPIRED" || body.code === "INVALID")
+        return route.fulfill({status:409,json:{error:{code:body.code==="EXPIRED"?"PROMO_EXPIRED":"CODE_UNAVAILABLE"}}});
+      if (body.code === "MONTH" && path === "/codes/preview")
+        return reply({kind:"promo",offer:{campaign:monthPromo,routes:["SBP"],packages:[
+          {package:0,months:1,term:1,price:39900,total:19900,code:"MONTH",monthly_minor:19900}
+        ]}});
+      if (body.code === "YEAR" && path === "/codes/preview")
+        return reply({kind:"promo",offer:{ ...commerce, packages: [{package:0,months:12,price:238800,total:191000,code:"YEAR"}] }});
+      assert.equal(body.code,"GIFT");
+      assert.equal(redeemed,false);
+      redeemed = path === "/codes/redeem";
+      return reply({kind:"gift",months:1200,paid_until:"2130-12-06T10:35:00Z"});
+    }
     if (path === "/offers") {
       const body = route.request().postDataJSON();
       return reply(body.code === "YEAR" ? { ...commerce, packages: [{package:0,months:12,price:238800,total:191000,code:"YEAR"}] } : commerce);
     }
     if (path === "/overview") return reply({ commerce, account_id: account, email: "fixture@example.test",
-      checkout_context: { language: "ru", initial_country: "RU" }, billing: billing() });
-    if (path === "/exchange") return reply({ status: "authenticated" });
+      checkout_context: { language: "ru", initial_country: "RU" }, billing: redeemed ? {...billing(),lifetime:true,paid_until:"2130-12-06T10:35:00Z",actions:[]} : billing() });
+    if (path === "/exchange") return reply({ status: "authenticated", checkout_context:
+      nativeCard ? { language: "ru", initial_country: "RU", card: nativeCard } : null });
     if (path.startsWith("/operations/")) return reply(records.get(path.split("/").at(-1)));
     if (path === "/renewals/resolve") return reply({
       amount_minor: 39900, currency: "RUB", paid_until: "2030-12-06T10:35:00Z",
@@ -142,10 +160,24 @@ export async function reviewFreshCheckout(browser, origin) {
       original_amount_minor:49900*term,monthly_minor:[39900,33300,29200][i],
       usd_preview:{amount_minor:[499,1199,4399][i],original_amount_minor:700*term,monthly_minor:[500,400,370][i]},
     }))};
+    renewal = false;
+    nativeCard = commerce.campaign.replaceAll("-", "") + ".1.99900.RUB";
+    for (const client of ["android", "chrome"]) {
+      const previous = current.id, count = commands.length;
+      await page.goto(origin + "/account/#handoff=" + client[0].repeat(43) + "&client=" + client);
+      await page.waitForURL("https://checkout.provider.example/**");
+      assert.equal(commands.length, count + 1);
+      assert.equal(commands.at(-1).replace_operation_id, previous);
+      assert.equal(commands.at(-1).selection.package, 1);
+      assert.notEqual(current.id, previous);
+      assert.equal(page.url(), current.redirect_url);
+    }
+    nativeCard = null;
     const packageCount = commands.length;
     await page.goto(origin+"/account/");
     const rows = page.locator(".package-rows label");
     await rows.first().waitFor();
+    assert.equal(await page.locator(".portal-plan > :first-child").getAttribute("data-purchase-offer"), "");
     assert.match(await rows.first().innerText(),/292/);
     assert.match(await rows.first().innerText(),/в месяц/);
     assert.equal(await page.locator(".portal-purchase .portal-price-note:visible").count(),0);
@@ -159,16 +191,71 @@ export async function reviewFreshCheckout(browser, origin) {
     await page.locator(".package-currency button").first().click();
     assert.match(await page.locator(".portal-purchase button.button").innerText(),/999/);
     assert.equal(commands.length,packageCount);
+    for (const index of [0,1,2]) {
+      await page.goto(origin+"/account/");
+      await page.locator(".portal-code summary").click();
+      await page.getByPlaceholder("промокод").fill("month");
+      await page.getByRole("button",{name:"применить"}).click();
+      await page.locator(".portal-purchase button.button").filter({hasText:"199"}).waitFor();
+      assert.equal(await rows.count(),3);
+      assert.equal(await rows.last().locator("input").isChecked(),true);
+      assert.equal(await page.getByText("по промокоду",{exact:true}).count(),1);
+      if (index===0) {
+        await page.locator(".portal-plan").screenshot({path:"review/billing/discounted-packages.png"});
+        await page.locator(".package-currency button").last().click();
+        assert.equal(await rows.count(),3);
+        assert.equal(await page.getByText("по промокоду",{exact:true}).count(),0);
+        assert.equal(await page.locator(".portal-purchase button.button:visible").count(),0);
+        await page.locator(".package-currency button").first().click();
+      }
+      await rows.nth(index).click();
+      await page.locator(".portal-purchase button.button").click();
+      await page.waitForURL("https://checkout.provider.example/**");
+      assert.deepEqual(commands.at(-1).selection,{
+        campaign:index===2?monthPromo:commerce.campaign,package:2-index,months:[12,3,1][index],
+        total:[349900,99900,19900][index],code:index===2?"MONTH":""
+      });
+    }
     commerce = { campaign:randomUUID(), manual:true, routes:["SBP"], packages:[{package:0,months:12,price:238800,total:238800,code:""}] };
     const count = commands.length;
     await page.goto(origin + "/account/#action=pay&client=android");
-    await page.getByPlaceholder("Промокод").fill("year");
+    await page.locator(".portal-purchase + .portal-code summary").click();
+    await page.getByPlaceholder("промокод").fill("year");
     assert.equal(commands.length,count);
-    await page.getByRole("button",{name:"Применить"}).click();
+    await page.getByRole("button",{name:"применить"}).click();
     await page.locator(".portal-packages del").waitFor();
     await page.locator(".portal-purchase button.button").click();
     await page.waitForURL("https://checkout.provider.example/**");
     assert.deepEqual(commands.at(-1).selection,{campaign:commerce.campaign,package:0,months:12,total:191000,code:"YEAR"});
+    current = null;
+    commerce = null;
+    const beforeGift = commands.length;
+    await page.goto(origin+"/account/");
+    await page.locator(".portal-code summary").click();
+    for (const [code,message] of [["expired","срок промокода истёк"],["invalid","код недоступен"]]) {
+      await page.getByPlaceholder("промокод").fill(code);
+      await page.getByRole("button",{name:"применить"}).click();
+      await page.getByText(message,{exact:true}).waitFor();
+    }
+    await page.getByPlaceholder("промокод").fill("gift");
+    await page.getByRole("button",{name:"применить"}).click();
+    await page.getByText(/premium · пожизненно/).waitFor();
+    assert.equal(redeemed,false);
+    const activate=page.getByRole("button",{name:"активировать сертификат"});
+    assert.equal(await page.locator(".portal-code summary").evaluate(node=>getComputedStyle(node).color),"rgb(95, 34, 217)");
+    await page.mouse.move(0,0);
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector(".gift-activate")).backgroundColor==="rgb(95, 34, 217)");
+    await page.locator(".portal-code").screenshot({path:"review/billing/certificate-activation.png"});
+    await page.getByPlaceholder("промокод").fill("gift2");
+    assert.equal(await page.locator(".gift-activate").count(),0);
+    await page.getByPlaceholder("промокод").fill("gift");
+    await page.getByRole("button",{name:"применить"}).click();
+    await activate.click();
+    await page.getByText("сертификат активирован").waitFor();
+    assert.equal(redeemed,true);
+    assert.equal(commands.length,beforeGift);
+    assert.equal(await page.locator(".portal-code").count(),0);
+    assert.equal(await page.getByText("пожизненно ∞").count(),1);
     console.log("Fresh checkout: website, Android entry, reminders, lost responses and status-only returns passed.");
   } finally { await context.close(); }
 }

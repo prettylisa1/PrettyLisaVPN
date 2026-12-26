@@ -99,6 +99,69 @@ const overview = () => ({
 });
 try {
   await reviewGoogleTag(browser, origin);
+  const giftTest = await browser.newPage();
+  const purchases = [];
+  await giftTest.route("**/api/web/billing/overview", route => route.fulfill({json:{account_id:account}}));
+  await giftTest.route("**/api/web/billing/gifts", route => {
+    purchases.push(route.request().postDataJSON());
+    return route.fulfill({json:{order_id:operationID,months:1200,state:"PENDING",redirect:"https://provider.invalid/gift"}});
+  });
+  await giftTest.route("https://provider.invalid/gift", route => route.fulfill({body:"SBP"}));
+  await giftTest.route("**/api/web/billing/gifts/" + operationID,
+    route => route.fulfill({json:{order_id:operationID,months:1200,state:"SENT"}}));
+  await giftTest.goto(origin + "/gifts/");
+  await giftTest.locator("input[name=term][value='1200']").check();
+  await giftTest.locator("#gift-email").fill("gift@example.com");
+  await giftTest.locator("[data-gifts] button").click();
+  await giftTest.waitForURL("https://provider.invalid/gift");
+  assert.equal(purchases[0].amount_minor,749900);
+  assert.equal(purchases[0].recipient,"gift@example.com");
+  await giftTest.goto(origin + "/gifts/?order=" + operationID);
+  await giftTest.getByText("сертификат отправлен на указанный email").waitFor();
+  assert.equal(purchases.length,1);
+  await giftTest.close();
+
+  const guest = await browser.newPage({ viewport: {width: 390, height: 844} });
+  let signedIn = false;
+  await guest.route("**/api/web/billing/**", route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.split("/").pop();
+    if (path === "overview") return signedIn
+      ? route.fulfill({ json: { account_id: account, email: "buyer@example.com" } })
+      : route.fulfill({ status: 401, json: {error:{code:"AUTH_INVALID"}} });
+    if (path === "request-otp") return route.fulfill({status:202,json:{}});
+    if (path === "login") {
+      signedIn = req.postDataJSON().code === "123456";
+      return signedIn ? route.fulfill({json:{}})
+        : route.fulfill({status:401,json:{error:{code:"otp_invalid"}}});
+    }
+    if (path === "gifts") {
+      purchases.push(req.postDataJSON());
+      return route.fulfill({json:{order_id:operationID,state:"PENDING",redirect:"https://provider.invalid/gift"}});
+    }
+    return route.abort();
+  });
+  await guest.route("https://provider.invalid/gift", route => route.fulfill({body:"SBP"}));
+  await guest.goto(origin + "/gifts/");
+  await guest.locator("input[name=term][value='3']").check();
+  await guest.getByRole("button",{name:"купить",exact:true}).click();
+  const login = guest.locator(".gift-login form");
+  await login.locator("input[type=email]").fill("buyer@example.com");
+  assert.match(await login.innerText(), /3 месяца · 999 ₽/);
+  await guest.screenshot({path:output + "/gift-login.png"});
+  await login.locator("[type=submit]").click();
+  await login.locator("[autocomplete=one-time-code]").fill("111111");
+  await login.locator("[type=submit]").click();
+  await guest.locator("[data-portal] [role=alert]").waitFor();
+  assert.equal(purchases.length,1);
+  await login.locator("[autocomplete=one-time-code]").fill("123456");
+  await login.locator("[type=submit]").click();
+  await guest.waitForURL("https://provider.invalid/gift");
+  assert.equal(purchases.length,2);
+  assert.equal(purchases[1].amount_minor,99900);
+  assert.equal(purchases[1].months,3);
+  assert.equal(purchases[1].recipient,"buyer@example.com");
+  await guest.close();
   await reviewFreshCheckout(browser, origin);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 1000 },
@@ -150,6 +213,22 @@ try {
       await page.setViewportSize({ width, height: 1000 });
       await page.goto(origin + (language ? `/${language}/` : "/"));
       await reviewTelegram(page, output, language, width);
+      if ([320, 390, 1280].includes(width)) {
+        const card = page.locator(".gift-card");
+        if (!language) await card.screenshot({path: `${output}/gift-banner-${width}.png`});
+        await card.locator("a").click();
+        await page.locator(".gift-page").waitFor();
+        assert.equal(await page.locator(".gift-page input[name=term]").count(),4);
+        await page.locator(".gift-page fieldset label").last().click();
+        assert.equal(await page.locator(".gift-page input[name=term]:checked").inputValue(),"1200");
+        assert.match(await page.locator(".gift-page fieldset label").last().innerText(),/7[.,\s]*499/);
+        await page.locator(".gift-currency label").last().click();
+        assert.match(await page.locator(".gift-page fieldset label").last().innerText(),/100/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+        await page.locator(".gift-currency label").first().click();
+        if (!language) await page.locator(".gift-page").screenshot({path: `${output}/gift-choice-${width}.png`});
+        await page.goto(origin + (language ? `/${language}/` : "/"));
+      }
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       const signIn = page.locator(".header-login");
       assert.equal(await signIn.isVisible(), true);
@@ -355,6 +434,11 @@ try {
   await page.getByRole("button", { name: "войти", exact: true }).click();
   await page.locator("[data-payment-unavailable]").waitFor();
   assert.equal(await page.locator("button.header-login").textContent(), portalCopy.ru.logout);
+  const logoutButton = page.locator("button.header-login");
+  assert.equal(await logoutButton.evaluate((node) => getComputedStyle(node).cursor), "pointer");
+  await logoutButton.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("button.header-login")).boxShadow !== "none");
+  await page.screenshot({ path: `${output}/account-logout-hover.png` });
   assert.equal(new URL(page.url()).pathname, "/account/");
   assert.equal(new URL(page.url()).searchParams.get("currency"), "RUB");
   assert.equal(
@@ -699,6 +783,11 @@ try {
     path: `${output}/one-time-russian.png`,
     fullPage: true,
   });
+  const payButton = page.getByRole("button", { name: "оплатить", exact: true });
+  assert.equal(await payButton.evaluate((node) => getComputedStyle(node).cursor), "pointer");
+  await payButton.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("[data-purchase-offer] > .button")).boxShadow !== "none");
+  await page.screenshot({ path: `${output}/account-payment-hover.png`, fullPage: true });
   await page.getByRole("button", { name: "оплатить", exact: true }).click();
   await page
     .getByRole("heading", { name: portalCopy.ru.preparing, exact: true })

@@ -51,6 +51,7 @@ class PublicWebsiteTests(unittest.TestCase):
             "index.json",
         ):
             (downloads / name).write_text("verified-client-fixture")
+        (downloads / "android-tv.apk").write_text("testing-universal")
         (Path(cls.temp.name) / "private.txt").write_text("private-marker")
         config = (ROOT / "infra/deployment/Caddyfile").read_text()
         public = config.split("{$PUBLIC_WEBSITE_DOMAIN:prettylisavpn.com} {", 1)[
@@ -163,6 +164,15 @@ class PublicWebsiteTests(unittest.TestCase):
                 "404 Not Found",
                 self.request("/downloads/" + name, "--post-data=private-marker").stderr,
             )
+
+    def test_testing_tv_alias_serves_the_testing_universal_only(self):
+        host = "--header=Host: test.prettylisavpn.com"
+        result = self.request("/downloads/android-tv-universal.apk", host)
+        self.assertEqual(result.stdout, "testing-universal")
+        self.assertIn("Content-Disposition: attachment", result.stderr)
+        self.assertIn("404 Not Found", self.request("/downloads/android-tv.apk", host).stderr)
+        for filename in ("windows.exe", "windows-licenses.txt", "windows-sources.tar.gz", "android-tv-sources.tar.gz"):
+            self.assertEqual(self.request("/downloads/" + filename, host).stdout, "verified-client-fixture")
 
     def test_chrome_download_is_unavailable(self):
         for name in ("chrome-extension.zip", "android-tv.apk", "android-tv-x86.apk"):
