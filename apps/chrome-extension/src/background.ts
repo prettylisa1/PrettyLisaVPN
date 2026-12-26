@@ -10,11 +10,22 @@ import { stateStorage } from "./storage";
 import { supportStore } from "./supportStorage";
 import type { SupportInput } from "./support";
 import type { TrafficSelection } from "../../../packages/client-routing/traffic";
+import { createApiFailover } from "../../../packages/client-routing/apiFailover";
+import { API } from "./model";
 
 const storage = stateStorage(chrome.storage.local, chrome.storage.session);
 
 let foregroundPending = 0;
 const native = new NativeBridge();
+const apiFetch = createApiFailover((input, init) => fetch(input, init), API, {
+  read: async () => {
+    const value = (await chrome.storage.local.get("apiOrigin")).apiOrigin;
+    return typeof value === "string" ? value : null;
+  },
+  write: async (origin) => {
+    await chrome.storage.local.set({ apiOrigin: origin });
+  },
+});
 const controller = new Controller({
   native,
   componentRequired: true,
@@ -40,7 +51,7 @@ const controller = new Controller({
   apply: applyProxy,
   clear: clearProxy,
   verify: verifyProxy,
-  fetch: (...args) => fetch(...args),
+  fetch: apiFetch,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });
 const ready = (async () => {
@@ -389,6 +400,18 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
               return controller.devices();
             case "revokeDevice":
               return controller.revokeDevice(text(data.id, 36));
+            case "billingCode": {
+              const result = await controller.billingCode(
+                text(data.code, 32),
+                languageCode(data.language),
+                data.action === "redeem",
+              );
+              if ("url" in result) {
+                await chrome.tabs.create({ url: result.url });
+                return { kind: "promo" };
+              }
+              return result;
+            }
             case "billingPortal": {
               await chrome.tabs.create({
                 url: data.card

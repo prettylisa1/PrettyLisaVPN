@@ -29,6 +29,8 @@ export interface Billing {
   plan: string;
   status: string;
   paid_until: string | null;
+  pending?: boolean;
+  lifetime?: boolean;
   auto_renew: boolean;
   current_price: Money | null;
   next_charge_at: string | null;
@@ -148,6 +150,8 @@ export function parseBilling(value: unknown): Billing {
     plan: String(v.plan),
     status: String(v.status),
     paid_until: paid,
+    ...(v.pending_operation_id ? { pending: true } : {}),
+    ...(v.lifetime === true ? { lifetime: true } : {}),
     auto_renew: v.auto_renew,
     current_price: current,
     next_charge_at: at,

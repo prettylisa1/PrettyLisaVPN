@@ -95,3 +95,49 @@
   opacity: 0.55;
   cursor: default;
 }
+
+.gift-entry {
+  grid-column: 1/-1;
+  margin: 4px 0 12px;
+  font-size: 13px;
+  color: #5b5b5b;
+}
+.subscription-scroll .gift-entry {
+  color: #e4e4e4;
+}
+.subscription-scroll .billing-card .gift-entry {
+  color: inherit;
+}
+.gift-entry summary {
+  cursor: pointer;
+  font-weight: 400;
+  padding: 8px 0;
+  text-align: center;
+}
+.gift-entry summary svg {
+  vertical-align: middle;
+  width: 15px;
+  height: 15px;
+}
+.gift-entry input,
+.gift-entry button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  font: inherit;
+  margin-bottom: 6px;
+}
+.gift-entry input {
+  background: white;
+  color: #010101;
+}
+.gift-entry button {
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.gift-entry button:disabled {
+  opacity: 0.6;
+}

@@ -4,6 +4,7 @@ import PrettyLisaCore
 
 @MainActor final class NetworkTunnelDriver: TunnelDriver {
     private var manager: NETunnelProviderManager?
+    private var startIssued: ContinuousClock.Instant?
     private let store: KeychainStore
     private let extensionID: String
     private var observer: NSObjectProtocol?
@@ -60,17 +61,26 @@ import PrettyLisaCore
         manager.localizedDescription = "PrettyLisaVPN"
         manager.isEnabled = true
         manager.isOnDemandEnabled = false
+        try Task.checkCancellation()
         try await manager.saveToPreferences()
         try await manager.loadFromPreferences()
         self.manager = manager
         guard let connection = manager.connection as? NETunnelProviderSession else { throw ClientError("TUNNEL_UNAVAILABLE") }
+        try Task.checkCancellation()
         try connection.startTunnel()
+        startIssued = .now
         #endif
     }
     func stop() async throws {
         #if !targetEnvironment(simulator)
         if manager == nil { try await reload() }
         manager?.connection.stopVPNTunnel()
+        // iOS may still report .disconnected immediately after accepting startTunnel().
+        if let issued = startIssued, issued.duration(to: .now) < .seconds(1) {
+            try? await Task.sleep(until: issued.advanced(by: .seconds(1)), clock: .continuous)
+            if status != .down { manager?.connection.stopVPNTunnel() }
+        }
+        startIssued = nil
         let deadline = Date().addingTimeInterval(15)
         while status != .down && Date() < deadline {
             await withCheckedContinuation { continuation in

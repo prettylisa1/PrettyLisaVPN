@@ -4,6 +4,10 @@ public enum TrafficMode: String, Codable, CaseIterable, Sendable { case all, inc
 public struct TrafficService: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
+    public var icon: String? = nil
+    public var slug: String? = nil
+    public var category: String? = nil
+    public var popularity_rank: Int? = nil
     public let domains: [String]
     public let ipv4_cidrs: [String]?
 }
@@ -21,6 +25,8 @@ public struct RoutingPolicy: Codable, Equatable, Sendable {
     public init() {}
 }
 public struct TrafficSelection: Codable, Equatable, Sendable {
+    // Older selections lack this flag. Explicitly clearing a list must survive restart.
+    public var phoneServicesSaved: Bool?
     public var mode: TrafficMode = .all
     public var include = TrafficList()
     public var exclude = TrafficList()

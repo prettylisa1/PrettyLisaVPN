@@ -42,44 +42,64 @@ private struct Camera: UIViewControllerRepresentable {
 
 struct TVScanner: View {
     @ObservedObject var model: AppModel
+    private func scan() {
+        Task {
+            guard DataScannerViewController.isSupported, await AVCaptureDevice.requestAccess(for: .video),
+                  DataScannerViewController.isAvailable else { message = L("tv_problem"); return }
+            message = ""
+            scanning = true
+        }
+    }
     @State private var scanning = false
-    @State private var challenge: String?
+    @State private var challenge: TVChallenge?
+    @State private var confirming = false
+    @State private var approving = false
     @State private var message = ""
 
     var body: some View {
-        Button(L("tv_scan")) {
-            Task {
-                guard DataScannerViewController.isSupported, await AVCaptureDevice.requestAccess(for: .video),
-                      DataScannerViewController.isAvailable else { message = L("tv_problem"); return }
-                message = ""
-                scanning = true
-            }
-        }
-        .sheet(isPresented: $scanning) {
+        HStack(spacing: 8) {
+            Text(L("ui_devices")).font(PhoneStyle.font(29, .bold, relativeTo: .largeTitle))
+            Spacer()
+            Button(action: scan) {
+                Image(systemName: "qrcode.viewfinder").font(.system(size: 28, weight: .medium))
+                    .frame(width: 48, height: 48).foregroundStyle(PhoneStyle.ink)
+                    .background(PhoneStyle.mint, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(model.fixtures || model.busy || approving)
+                .accessibilityLabel(L("tv_scan")).accessibilityIdentifier("device-qr")
+        }.foregroundStyle(PhoneStyle.card)
+        .sheet(isPresented: $scanning, onDismiss: { confirming = challenge != nil }) {
             Camera { raw in
+                challenge = raw.flatMap(TVChallenge.init)
+                if challenge == nil { message = L("tv_problem") }
                 scanning = false
-                guard let raw, raw.count == 83, raw.hasPrefix("PrettyLisaVPN:tv:1:"),
-                      raw.suffix(64).allSatisfy({ "0123456789abcdef".contains($0) }) else {
-                    message = L("tv_problem"); return
-                }
-                challenge = String(raw.suffix(64))
             }
         }
-        if let code = challenge {
-            Text(L("tv_confirm") + " · " + String(code.prefix(8))).foregroundStyle(.white)
-            Button(L("ui_sign_in")) {
-                challenge = nil
-                Task {
-                    do {
-                        _ = try await model.session.request("auth/tv/approve", method: "POST",
-                            body: WireJSON.encode(["challenge": code]))
-                        message = L("tv_done")
-                    } catch { message = L("tv_problem") }
-                }
-            }
-            Button(L("ui_cancel")) { challenge = nil }
+        .alert("Android TV · " + (challenge?.displayCode ?? ""), isPresented: $confirming, presenting: challenge) { value in
+            Button(L("ui_cancel"), role: .cancel) { challenge = nil }
+            Button(L("ui_sign_in")) { approve(value) }
+        } message: { _ in
+            Text(L("tv_confirm"))
         }
-        if !message.isEmpty { Text(message).foregroundStyle(.white) }
+        if approving { ProgressView().tint(PhoneStyle.card) }
+        if !message.isEmpty { Text(message).foregroundStyle(PhoneStyle.card) }
+    }
+
+    private func approve(_ value: TVChallenge) {
+        guard !approving, !model.fixtures, !model.deviceLimited else { return }
+        challenge = nil
+        approving = true
+        Task {
+            defer { approving = false }
+            do {
+                let data = try await model.session.request("auth/tv/approve", method: "POST",
+                                                           body: WireJSON.encode(value))
+                guard try WireJSON.decode(TVApproval.self, from: data).approved else {
+                    throw ClientError("TV_NOT_APPROVED")
+                }
+                message = L("tv_done")
+                if model.page == .devices { await model.loadPage() }
+            } catch { message = L("tv_problem") }
+        }
     }
 }
 

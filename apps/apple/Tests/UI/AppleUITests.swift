@@ -153,6 +153,8 @@ final class AppleUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["nav-settings"].waitForExistence(timeout: 15))
             XCTAssertFalse(app.staticTexts["simulation-banner"].exists)
+            XCTAssertFalse(app.buttons["routing-policy"].exists)
+            XCTAssertTrue(app.staticTexts["что защищаем"].exists)
             capture(app, "reference-home-\(theme)")
             app.buttons["connect"].tap()
             XCTAssertTrue(app.staticTexts["FIXTURE_NO_VPN"].waitForExistence(timeout: 5))
@@ -173,6 +175,7 @@ final class AppleUITests: XCTestCase {
             app.buttons["settings-devices"].tap()
             XCTAssertTrue(app.staticTexts["iPhone Preview"].waitForExistence(timeout: 5))
             capture(app, "reference-devices-\(theme)")
+            XCTAssertTrue(app.buttons["device-qr"].exists)
             let revokeButtons = app.buttons.matching(identifier: "device-revoke")
             XCTAssertEqual(revokeButtons.count, 2)
             for button in revokeButtons.allElementsBoundByIndex { XCTAssertFalse(button.isEnabled) }
@@ -180,24 +183,37 @@ final class AppleUITests: XCTestCase {
             app.buttons["settings-advanced"].tap()
             let randomize = app.buttons["randomize-methods"]
             XCTAssertTrue(randomize.waitForExistence(timeout: 5))
+            let initialOrder = app.switches.allElementsBoundByIndex.map { $0.label }
             randomize.tap()
-            let selection = app.switches.allElementsBoundByIndex.map { $0.label + ":" + String(describing: $0.value) }
+            XCTAssertEqual(initialOrder, app.switches.allElementsBoundByIndex.map { $0.label })
+            XCTAssertTrue(app.buttons["save-methods"].isEnabled)
+            // Form instantiates only nearby switches. Compare the full accessible
+            // selection as changes may be entirely below the visible rows.
+            let selection = randomize.value as? String
+            XCTAssertFalse(selection?.isEmpty ?? true)
             randomize.tap()
-            XCTAssertNotEqual(app.switches.allElementsBoundByIndex.map { $0.label + ":" + String(describing: $0.value) }, selection)
+            XCTAssertNotEqual(randomize.value as? String, selection)
+            XCTAssertEqual(initialOrder, app.switches.allElementsBoundByIndex.map { $0.label })
             capture(app, "reference-random-methods-\(theme)")
             app.buttons["nav-back"].tap()
             app.buttons["nav-about"].tap()
             XCTAssertTrue(app.buttons["about-support"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["about-document-terms"].exists)
             capture(app, "reference-about-\(theme)")
-            let premiumFAQ = app.buttons["faq-premium"]
-            for _ in 0..<3 where !premiumFAQ.isHittable { app.swipeUp() }
-            XCTAssertTrue(premiumFAQ.label.contains("PREMIUM"))
+            let faq = app.buttons["faq-select"]
+            XCTAssertTrue(faq.waitForExistence(timeout: 5))
+            faq.tap()
+            let premiumFAQ = app.buttons.matching(NSPredicate(format: "label CONTAINS 'PREMIUM'")).firstMatch
+            XCTAssertTrue(premiumFAQ.waitForExistence(timeout: 5))
             premiumFAQ.tap()
+            XCTAssertTrue(faq.label.contains("PREMIUM"))
             capture(app, "reference-faq-premium-\(theme)")
-            premiumFAQ.tap()
             for _ in 0..<3 where !app.buttons["about-support"].isHittable { app.swipeUp() }
             app.buttons["about-support"].tap()
             XCTAssertTrue(app.textFields["тема"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["support-attach"].exists)
+            XCTAssertFalse(app.buttons["support-send"].isEnabled)
+            if theme == "light" { capture(app, "reference-support-light") }
             app.buttons["nav-back"].tap()
             app.buttons["nav-home"].tap()
             XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: 5))
@@ -214,11 +230,40 @@ final class AppleUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
+    func testLoginLanguageChangesInPlace() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ru)"]
+        app.launch()
+        let heading = app.staticTexts["login-heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 15))
+        XCTAssertEqual(heading.label, "вход по email")
+        app.buttons["language-picker"].tap()
+        let english = app.buttons["English"].firstMatch
+        XCTAssertTrue(english.waitForExistence(timeout: 5))
+        english.tap()
+        let translated = NSPredicate(format: "label == %@", "sign in by email")
+        expectation(for: translated, evaluatedWith: heading)
+        waitForExpectations(timeout: 5)
+        XCTAssertEqual(app.buttons["auth-submit"].label, "continue")
+        app.buttons["auth-submit"].tap()
+        XCTAssertTrue(app.staticTexts["enter a valid email."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session-recovery"].exists)
+        app.buttons["language-picker"].tap()
+        app.buttons["Русский"].firstMatch.tap()
+        app.terminate()
+    }
+
     func testDefaultLaunchShowsRealOTPForm() {
         for theme in ["light", "dark"] {
             let app = XCUIApplication(); app.launchArguments = ["-theme", theme]; app.launch()
             XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 15))
             XCTAssertFalse(app.staticTexts["simulation-banner"].exists)
+            XCTAssertFalse(app.staticTexts["SECURE_STORAGE_UNAVAILABLE"].exists)
+            XCTAssertFalse(app.buttons["session-recovery"].exists)
+            #if os(iOS)
+            XCTAssertFalse(app.buttons["login-disconnect"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["login-website"].firstMatch.exists)
+            #endif
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "real-api-login-\(theme)-no-vpn-proof"; shot.lifetime = .keepAlways; add(shot)
             app.terminate()

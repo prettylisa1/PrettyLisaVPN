@@ -20,6 +20,12 @@ class LiveSessionSource(
     override val vpn: com.prettylisavpn.android.vpn.AndroidVpnHost? = null,
     private val diagnostics: com.prettylisavpn.android.diagnostics.AppDiagnostics? = null,
 ) : ScreenSource {
+    override suspend fun billingCode(code: String, language: String, redeem: Boolean): CodeReply = mutex.withLock {
+        requireActiveDevice()
+        val reply = sessions.request { api().billingCode(it, code, language, redeem) }
+        if (redeem) runCatching { sessions.refreshProfile() }
+        reply
+    }
     override suspend fun billingPortal(language: String, initialCountry: String?, card: String?): String = mutex.withLock { requireActiveDevice(); sessions.request { api().billingPortal(it, language, initialCountry, card) } }
     private val transfer = kotlinx.coroutines.flow.MutableStateFlow(SupportTransfer())
     override val supportTransfer: kotlinx.coroutines.flow.Flow<SupportTransfer> = transfer
@@ -239,6 +245,7 @@ object LiveSessionFactory {
     private var source: LiveSessionSource? = null
     @Synchronized fun create(context: Context): ScreenSource = source ?: run {
         val app = context.applicationContext
+        com.prettylisavpn.android.network.ApiEntries.initialize(app)
         val diagnostics = com.prettylisavpn.android.diagnostics.AppDiagnostics.get(app)
         val http = HttpAuthApi("${BuildConfig.API_BASE_URL}/", diagnostics = diagnostics::append, elapsedMillis = android.os.SystemClock::elapsedRealtime)
         val sessions = SessionCoordinator(http, KeystoreVault(app), "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(255),

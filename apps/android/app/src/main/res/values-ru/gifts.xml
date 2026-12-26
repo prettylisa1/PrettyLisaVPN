@@ -1,0 +1,10 @@
+<resources>
+    <string name="gift_label">промокод или сертификат</string>
+    <string name="gift_apply">применить</string>
+    <string name="gift_activate">активировать сертификат</string>
+    <string name="gift_done">сертификат активирован</string>
+    <string name="gift_invalid">код недоступен</string>
+    <string name="gift_forever">пожизненно ∞</string>
+    <string name="gift_renew">сначала отключите автопродление</string>
+    <string name="gift_months">%1$d мес.</string>
+</resources>

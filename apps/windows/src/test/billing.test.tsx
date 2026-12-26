@@ -14,6 +14,7 @@ import { requestId } from "../billing/preferences";
 import { validatePaymentUrl } from "../native/paymentBrowser";
 import { loadConfig } from "../config/config";
 import { ApplicationProvider } from "../state/application";
+import { CodeEntry } from "../../../../packages/client-routing/CodeEntry";
 import { Subscription } from "../ui/Subscription";
 import { HomeCountryObserver } from "../ui/HomeCountryObserver";
 import type { PublicLocation } from "../location/publicLocation";
@@ -513,40 +514,103 @@ describe("website-owned payment flow", () => {
   });
 });
 
-it("hands the selected package to the portal", async () => {
-  const id = "a".repeat(32) + ".1.99900.RUB";
-  const card = {
-    id,
-    currency: "RUB",
-    amount_minor: 99900,
-    titles: { en: "3 months", ru: "3 месяца" },
-    term: 3,
-    monthly_minor: 33300,
-    original_amount_minor: 149700,
-    usd_preview: {
-      amount_minor: 1199,
-      original_amount_minor: 2100,
-      monthly_minor: 400,
-    },
-    recommended: true,
+it.each([null, pending.id])(
+  "hands the selected package to the portal with pending %s",
+  async (pendingId) => {
+    const id = "a".repeat(32) + ".1.99900.RUB";
+    const card = {
+      id,
+      currency: "RUB",
+      amount_minor: 99900,
+      titles: { en: "3 months", ru: "3 месяца" },
+      term: 3,
+      monthly_minor: 33300,
+      original_amount_minor: 149700,
+      usd_preview: {
+        amount_minor: 1199,
+        original_amount_minor: 2100,
+        monthly_minor: 400,
+      },
+      recommended: true,
+    };
+    const { billing, open } = setup("free", undefined, {
+      ...fixtures.free,
+      cards: [card],
+      pending_operation_id: pendingId,
+    });
+    fireEvent.click(await screen.findByText(/3 месяца/));
+    expect(billing.portal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("USD"));
+    expect(screen.queryByRole("button", { name: /999/ })).toBeNull();
+    expect(screen.getByText(/4,0\s*\$/)).toBeInTheDocument();
+    expect(screen.getByText(/11,99\s*\$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("RUB"));
+    fireEvent.click(screen.getByRole("button", { name: /999/ }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(portalUrl));
+    expect(billing.portal).toHaveBeenCalledWith(
+      "token",
+      expect.any(AbortSignal),
+      id,
+    );
+    expect(billing.start).not.toHaveBeenCalled();
+  },
+);
+
+it("previews and confirms gifts without exposing their code in a URL", async () => {
+  const result = {
+    kind: "gift",
+    months: 3,
+    paid_until: "2030-01-01T00:00:00Z",
   };
-  const { billing, open } = setup("free", undefined, {
-    ...fixtures.free,
-    cards: [card],
-  });
-  fireEvent.click(await screen.findByText(/3 месяца/));
-  expect(billing.portal).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("USD"));
-  expect(screen.queryByRole("button", { name: /999/ })).toBeNull();
-  expect(screen.getByText(/4,0\s*\$/)).toBeInTheDocument();
-  expect(screen.getByText(/11,99\s*\$/)).toBeInTheDocument();
-  fireEvent.click(screen.getByText("RUB"));
-  fireEvent.click(screen.getByRole("button", { name: /999/ }));
-  await waitFor(() => expect(open).toHaveBeenCalledWith(portalUrl));
-  expect(billing.portal).toHaveBeenCalledWith(
-    "token",
-    expect.any(AbortSignal),
-    id,
+  const transport = vi
+    .fn()
+    .mockImplementation(async () => new Response(JSON.stringify(result)));
+  const client = createBillingClient(
+    "https://api.example.test",
+    transport,
+    1000,
   );
-  expect(billing.start).not.toHaveBeenCalled();
+  for (const redeem of [false, true]) {
+    expect(
+      await client.code!(
+        "token",
+        new AbortController().signal,
+        "TEST123",
+        redeem,
+      ),
+    ).toEqual(result);
+    expect(transport).toHaveBeenLastCalledWith(
+      "https://api.example.test/billing/codes/" +
+        (redeem ? "redeem" : "preview"),
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining("TEST123"),
+      }),
+    );
+  }
+});
+
+it("requires a fresh preview after editing a gift and a separate confirmation", async () => {
+  const run = vi.fn().mockResolvedValue({
+    kind: "gift",
+    months: 1200,
+    paid_until: "2126-01-01T00:00:00Z",
+  });
+  render(<CodeEntry language="ru" run={run} />);
+  fireEvent.click(screen.getByText("промокод или сертификат"));
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input, { target: { value: "abc" } });
+  fireEvent.click(screen.getByText("применить"));
+  expect(await screen.findByText(/пожизненно/)).toBeInTheDocument();
+  expect(run).toHaveBeenCalledWith("ABC", false);
+  fireEvent.change(input, { target: { value: "def" } });
+  expect(screen.queryByText("активировать сертификат")).toBeNull();
+  fireEvent.click(screen.getByText("применить"));
+  fireEvent.click(await screen.findByText("активировать сертификат"));
+  expect(await screen.findByText(/сертификат активирован/)).toBeInTheDocument();
+  expect(run.mock.calls).toEqual([
+    ["ABC", false],
+    ["DEF", false],
+    ["DEF", true],
+  ]);
 });
