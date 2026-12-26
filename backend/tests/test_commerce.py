@@ -129,3 +129,16 @@ def test_combined_filters_and_sampling():
     assert not eligible(c, key, uuid4(), profile, Preview(language="en", source="demo"))
     assert not eligible(c, key, uuid4(), profile, Preview(language="ru"))
     assert choices == [eligible(c, key, UUID(int=i), profile, ctx) for i in range(100)]
+
+
+def test_code_only_requires_manual_promo_and_preserves_legacy_documents():
+    assert "code_only" not in Campaign.model_validate(document()).model_dump()
+    with pytest.raises(ValidationError):
+        Campaign.model_validate({**document(), "code_only": True})
+    promo = dict(code="SAVE", fixed=10000, currency="RUB")
+    fields = dict(**document(), kind="promo", code_only=True)
+    fields["variants"] = [dict(name="Manual", weight=100, promos=[promo])]
+    assert Campaign.model_validate(fields).code_only
+    promo["automatic"] = True
+    with pytest.raises(ValidationError):
+        Campaign.model_validate(fields)

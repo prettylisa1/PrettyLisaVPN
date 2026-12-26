@@ -54,7 +54,7 @@ export function initHeaderSession() {
   control = document.querySelector(".header-login");
   accountPath = control?.getAttribute("href");
   if (control && !document.querySelector("[data-portal]")) {
-    fetch("/api/web/billing/overview", {
+    return fetch("/api/web/billing/overview", {
       headers: { "X-PrettyLisa-Web": "1" },
       credentials: "same-origin",
       cache: "no-store",
@@ -64,6 +64,7 @@ export function initHeaderSession() {
       .then((response) => (response.ok ? response.json() : null))
       .then((value) => {
         if (value?.account_id) setHeaderSession(true, publicLogout);
+        return value?.account_id;
       })
       .catch(() => {
         /* Keep the sign-in link when the session cannot be verified. */

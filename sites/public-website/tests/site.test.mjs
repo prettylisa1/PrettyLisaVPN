@@ -287,9 +287,27 @@ test("all six client languages have complete UI, download instructions and four 
   assert.throws(() => routeFor("unknown"));
   assert.equal(escape('<script>"&'), "&lt;script&gt;&quot;&amp;");
 });
+test("gift selection follows platforms and preserves the account redemption route", () => {
+  const all = pages();
+  for (const language of languages) {
+    const home = all.get(routeFor(language));
+    const route = routeFor(language, "/gifts/");
+    assert.ok(home.indexOf('id="download"') < home.indexOf('href="' + route + '"'));
+    assert.ok(home.indexOf('href="' + route + '"') < home.indexOf('id="telegram-title"'));
+    const page = all.get(route);
+    assert.deepEqual([...page.matchAll(/name="term" value="(\d+)"/g)].map(m => m[1]), ["1","3","12","1200"]);
+    const gift = locales[language].gift;
+    assert.ok(home.includes(escape(gift.banner)));
+    assert.ok(page.includes(escape(gift.title)));
+    assert.ok(page.includes(gift.terms.split("\n").map(escape).join("<br>")));
+    assert.ok(page.includes(escape(gift.email)));
+    assert.ok(page.includes(escape(locales[language].gift.redeem)));
+    assert.doesNotMatch(page, /data-buy|action=pay/);
+  }
+});
 test("home has five sections including database-backed prices, no launch notice and seven distinct platform pages", () => {
   const all = pages();
-  assert.equal(all.size, 102);
+  assert.equal(all.size, 108);
   for (const language of languages) {
     const html = all.get(routeFor(language));
     assert.equal((html.match(/<section /g) ?? []).length, 5);
@@ -340,6 +358,8 @@ test("TV offers one universal APK and never reuses ARM64 metadata", () => {
   const tv = { version: "1.0.0", bytes: 42, sha256: "a".repeat(64) };
   const index = { schema: 1, clients: { "android-tv": tv } };
   assert.equal(releaseMetadata(index, "android-tv"), null);
+  const testing = { ...tv, abi: "universal" };
+  assert.equal(releaseMetadata({schema: 1, clients: {"android-tv": testing}}, "android-tv").sha256, testing.sha256);
   tv.universal = { bytes: 123000000, sha256: "b".repeat(64), url: "https://invalid.example/" };
   const all = pages();
   for (const lang of languages) {

@@ -11,6 +11,13 @@ class CheckoutContext(StrictModel):
     )
     initial_country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
+    promo: str | None = Field(
+        default=None,
+        pattern=r"^[A-Z0-9_-]{3,32}$",
+        repr=False,
+        exclude_if=lambda value: value is None,
+    )
+
     # A preference bound to the single-use handoff, never a quote or a payment URL.
     card: str | None = Field(
         default=None,

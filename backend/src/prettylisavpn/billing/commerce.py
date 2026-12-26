@@ -143,6 +143,8 @@ class Campaign(StrictModel):
     priority: int = Field(default=0, ge=-2147483648, le=2147483647)
     replaces: UUID | None = None
     preview_live: bool = False
+    # Explicit code entry only. Keep ordinary checkout and tester tariff previews intact.
+    code_only: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     testers: dict[str, int] = Field(default_factory=dict)
     assignments: dict[str, int] = Field(default_factory=dict)
     exclude: tuple[str, ...] = ()
@@ -197,6 +199,8 @@ class Campaign(StrictModel):
                 not 0 <= index < len(self.variants)
                 for index in (*self.testers.values(), *self.assignments.values())
             )
+            or self.code_only
+            and (self.kind != "promo" or any(p.automatic for v in self.variants for p in v.promos))
             or self.kind != "promo"
             and any(not v.packages for v in self.variants)
             or self.kind != "experiment"
@@ -405,6 +409,60 @@ class Commerce:
         async with self.pg.session() as s, s.begin():
             return await resolve(s, self.env, user, body)
 
+    async def promo_expired(self, user: UUID, body: Preview) -> bool:
+        """Diagnose an unsuccessful code preview without disclosing private campaigns."""
+        async with self.pg.session() as s, s.begin():
+            rows = (
+                await s.execute(
+                    text("""
+                SELECT id, document, (document->>'ends')::timestamptz <= now() AS expired
+                FROM commerce_campaigns
+                WHERE environment=:env AND published_at IS NOT NULL AND stopped_at IS NULL
+                  AND (document->>'starts')::timestamptz <= now()
+                  AND document @> jsonb_build_object('variants', jsonb_build_array(
+                      jsonb_build_object('promos', jsonb_build_array(
+                          jsonb_build_object('code', cast(:code AS text))))))
+            """),
+                    dict(env=self.env, code=body.code),
+                )
+            ).all()
+            if not rows:
+                return False
+            profile = await _profile(s, user)
+            expired = False
+            for row in rows:
+                campaign = Campaign.model_validate(row.document)
+                if not eligible(campaign, row.id, user, profile, body):
+                    continue
+                idx = campaign.assignments.get(
+                    normalize_email(profile.email), campaign.allocate(row.id, user)
+                )
+                if any(
+                    p.code == body.code and not p.automatic for p in campaign.variants[idx].promos
+                ):
+                    if not row.expired:
+                        return False
+                    expired = True
+            return expired
+
+
+async def _profile(s: AsyncSession, user: UUID) -> Any:
+    return (
+        await s.execute(
+            text("""SELECT u.email,u.registration_country,u.created_at,
+        coalesce((SELECT array_agg(platform::text) FROM devices
+                WHERE user_id=u.id AND status='ACTIVE'), '{}') AS platforms,
+        x.current_period_end,CASE WHEN x.current_period_end<=now() THEN 'FREE'
+                ELSE coalesce(x.plan::text,'FREE') END AS plan,
+        (SELECT count(*) FROM billing_operations
+                WHERE user_id=u.id AND status='SUCCEEDED'
+        AND command->>'action' IN ('SUBSCRIBE','RENEW')
+                AND provider_name NOT IN ('sandbox','commerce_grant')) AS paid
+        FROM users u LEFT JOIN subscriptions x ON x.user_id=u.id WHERE u.id=:user"""),
+            dict(user=user),
+        )
+    ).one()
+
 
 async def resolve(
     s: AsyncSession, env: str, user: UUID, body: Preview, *, reserve: bool = False
@@ -420,26 +478,18 @@ async def resolve(
     rows = (await s.execute(text(query), dict(env=env))).all()
     if not rows:
         return None
-    profile = (
-        await s.execute(
-            text("""SELECT u.email,u.registration_country,u.created_at,
-        coalesce((SELECT array_agg(platform::text) FROM devices
-                WHERE user_id=u.id AND status='ACTIVE'), '{}') AS platforms,
-        x.current_period_end,CASE WHEN x.current_period_end<=now() THEN 'FREE'
-                ELSE coalesce(x.plan::text,'FREE') END AS plan,
-        (SELECT count(*) FROM billing_operations
-                WHERE user_id=u.id AND status='SUCCEEDED'
-        AND command->>'action' IN ('SUBSCRIBE','RENEW')
-                AND provider_name NOT IN ('sandbox','commerce_grant')) AS paid
-        FROM users u LEFT JOIN subscriptions x ON x.user_id=u.id WHERE u.id=:user"""),
-            dict(user=user),
-        )
-    ).one()
+    profile = await _profile(s, user)
     email = normalize_email(profile.email)
     candidates: list[tuple[UUID, Campaign, Variant, int, bool]] = []
     for row in rows:
         c = Campaign.model_validate(row.document)
         preview = row.published_at is None
+        if c.code_only and not body.code:
+            continue
+        # A tester keeps their preview unless they explicitly supply a separate,
+        # eligible published code. Never fall through to a different draft.
+        if candidates and candidates[0][4] and (preview or not c.code_only):
+            continue
         if preview:
             if email not in c.testers:
                 continue
@@ -449,7 +499,7 @@ async def resolve(
                 continue
             idx = c.assignments.get(email, c.allocate(row.id, user))
         candidates.append((row.id, c, c.variants[idx], idx, preview))
-        if preview:
+        if preview and not body.code:
             break
     if not candidates:
         return None

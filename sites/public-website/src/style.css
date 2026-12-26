@@ -50,6 +50,9 @@ button:disabled {
 button {
   border: 0;
 }
+button:not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
 img {
   max-width: 100%;
 }
@@ -231,11 +234,13 @@ a:hover {
   border-radius: 9px;
   line-height: 1.4;
   text-align: center;
-  transition: background 0.15s;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s;
 }
-.button:hover {
+.button:not(:disabled):not([aria-disabled="true"]):hover {
   background: #72e0d6;
   color: #122d2a;
+  box-shadow: 0 5px 14px rgb(44 1 109 / 18%);
 }
 .button > span:last-child {
   font-size: 23px;
@@ -719,6 +724,49 @@ a:hover {
 }
 .platform-card.soon:hover {
   border-color: #a49aaf;
+}
+.gift-card {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 28px;
+  margin-top: 64px;
+  padding: 36px;
+  background: #efeaf7;
+  border-radius: 22px;
+  color: var(--deep);
+}
+.gift-card svg { width: 100%; color: var(--purple); transform: rotate(-8deg); }
+.gift-card h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
+.gift-card p { margin-top: 10px; max-width: 580px; color: #473957; }
+.gift-card .button { background: var(--purple); color: white; }
+.gift-card .button:hover { background: var(--deep); }
+.gift-page { max-width: 680px; padding-block: 48px 80px; }
+.gift-page h1 { font-size: clamp(2rem, 5vw, 3.5rem); margin-block: 24px 12px; }
+.gift-page fieldset { margin: 12px 0 16px; }
+.gift-currency {
+  display: flex;
+  width: fit-content;
+  margin: 20px 0 0 auto;
+  border-radius: 22px;
+  background: var(--deep);
+  padding: 4px;
+}
+.gift-currency input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.gift-currency span { display: block; cursor: pointer; color: white; padding: 6px 14px; border-radius: 18px; }
+.gift-currency :checked + span { background: white; color: var(--deep); }
+.gift-currency :focus-visible + span { outline: 3px solid var(--mint); }
+.gift-page:has([value="RUB"]:checked) [data-gift-price="USD"],
+.gift-page:has([value="USD"]:checked) [data-gift-price="RUB"] { display: none; }
+.gift-page legend { padding: 0 0 16px; }
+.gift-notice { margin-bottom: 12px; color: var(--muted); }
+@media (max-width: 840px) {
+  .gift-card { grid-template-columns: 48px 1fr; gap: 18px; padding: 24px; }
+  .gift-card .button { grid-column: 1 / -1; }
+}
+@media (max-width: 540px) {
+  .gift-card { grid-template-columns: 1fr; }
+  .gift-card svg { width: 48px; }
 }
 .telegram-card {
   display: flex;
@@ -1513,6 +1561,29 @@ a:hover {
 .portal-plan p {
   color: #5b5b5b;
 }
+.portal-code {
+  margin-block: 8px 16px;
+  color: #5b5b5b;
+  font-size: 14px;
+}
+.portal-code summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-weight: 500;
+  padding: 8px 0;
+}
+.portal-code .gift-activate {
+  background: var(--purple);
+  color: #fff;
+  border-color: var(--purple);
+  font-weight: 600;
+}
+.portal-code .gift-activate:not(:disabled):hover {
+  background: var(--deep);
+  border-color: var(--deep);
+}
+.portal-code input { display: block; width: 100%; max-width: 32ch; margin-top: 12px; }
+.portal-code p:empty { display: none; }
 .portal-badge {
   color: #2c016d;
   font-weight: 600;
@@ -1530,6 +1601,10 @@ a:hover {
   font: inherit;
   cursor: pointer;
   display: inline-block;
+  transition: box-shadow 0.15s;
+}
+.portal-secondary:not(:disabled):not([aria-disabled="true"]):hover {
+  box-shadow: 0 4px 12px rgb(44 1 109 / 15%);
 }
 .portal form {
   display: grid;
@@ -1646,7 +1721,7 @@ a:hover {
 .portal-plan .portal-purchase-compact { margin: 16px 0; padding: 0; border: 0; background: transparent; color: #2c016d; box-shadow: none; }
 .portal-purchase-compact p, .portal-purchase-compact label { color: inherit; }
 .portal-days-left { font-weight: 700; }
-.portal .portal-danger { color: #c82b28; border-color: #c82b28; background: #fff; }
+.portal .portal-danger { font-size: 15px; font-weight: 500; color: #ad2421; border-color: #e2c4c4; background: #fff; }
 .portal-purchase-compact .portal-price-note, .portal-purchase-compact .portal-price s { color: #5b5b5b; }
 
 /* Keep the app return visible and distinct from secondary payment controls. */
@@ -1694,3 +1769,12 @@ a:hover {
 .package-currency button[aria-pressed=true] { background:white; color:#2c016d; }
 .portal-packages legend { font-weight:650; font-size:1.45rem; }
 @media (max-width:480px) { .portal-packages label { padding:10px; gap:7px; } .portal-packages b { font-size:1.15rem; } }
+
+.gift-page form { display: grid; gap: 12px; margin-block: 20px; }
+.gift-page form input { width: 100%; padding: 14px; border: 1px solid #7957ba;
+  border-radius: 12px; font: inherit; margin-top: 8px; }
+.gift-page form .button { width: 100%; white-space: normal; }
+.gift-page [hidden] { display: none; }
+.gift-page form button:disabled { opacity: .7; cursor: wait; }
+
+.portal-login-layout.gift-login { grid-template-columns: minmax(0, 480px); }

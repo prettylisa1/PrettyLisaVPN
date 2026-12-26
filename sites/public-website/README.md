@@ -1,12 +1,4 @@
-# PrettyLisaVPN website · 1.2.2
-
-Production website 1.2.1 → 1.2.2 enables the Android TV card in six languages.
-The universal APK route /downloads/android-tv-universal.apk and matching sources follow the signed TV
-publisher. Only version, byte count and SHA-256 are read from the production
-catalog. Download links work without JavaScript. No API or schema changes.
-Publish the signed Android TV 1.0.0 (7) set first, then verify the exact two
-public paths on both entries before deploying the site. Keep dashboard access
-private. The release PR records the source commit, CI runs and deployed identity.
+# PrettyLisaVPN website · 1.0.12
 
 A compact Telegram invitation with visible `@prettylisavpn` appears before FAQ
 in all six languages.
@@ -163,11 +155,3 @@ links. The UI uses ordinary payment labels without link-replacement explanations
 `node tests/browser-review.mjs` also runs `fresh-checkout-review.mjs`, with distinct
 mock receipt URLs, lost responses and rejected-request recovery. No live charge
 is made by these tests. See [handoff](../../docs/fresh-checkout-111.md).
-
-## Pricing actions (production 1.0.18 → 1.0.19)
-
-Free opens the localized account page. DEMO links to the current page's
-`#download` platform picker. Both use the quieter secondary style across all
-six locales. No client, checkout, backend or schema changes are needed.
-See the release PR for verified source SHA, build run/attempt, paired website
-artifact and live checks. Rollback uses the retained 1.0.18 website release.
