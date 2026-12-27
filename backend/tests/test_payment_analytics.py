@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from prettylisavpn.product_analytics.payments import Payment, payment_history
+from prettylisavpn.product_analytics.payments import GiftSale, Payment, payment_history
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 
@@ -51,3 +51,17 @@ def test_moscow_midnight_partial_day_empty_days_and_empty_plan_filter():
         point["first_count"] == point["repeat_count"] == 0
         for point in payment_history(rows, NOW, ())["points"]
     )
+
+
+def test_gifts_leave_subscription_classification_untouched():
+    rows = [payment("first", uuid4(), NOW)]
+    gifts = (
+        GiftSale(NOW - timedelta(hours=1), 19999, True),
+        GiftSale(NOW, 1, False),
+        GiftSale(NOW + timedelta(seconds=1), 1, False),
+    )
+    point = payment_history(rows, NOW, "PREMIUM", gifts=gifts)["points"][-1]
+    assert point["first_count"] == 1 and point["repeat_count"] == 0
+    assert point["gift_count"] == 2 and point["gift_rub_minor"] == 20000
+    assert point["gift_estimated_count"] == 1
+    assert payment_history(rows, NOW, "FREE", gifts=gifts)["points"][-1]["gift_count"] == 0

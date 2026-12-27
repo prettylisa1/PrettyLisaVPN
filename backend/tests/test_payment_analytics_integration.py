@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import delete
 from test_auth_sessions_integration import create_user
 
-from prettylisavpn.billing.model import BillingOperationRecord
+from prettylisavpn.billing.model import BillingOperationRecord, GiftOrder, GiftRecord
 from prettylisavpn.billing.platega_model import PlategaAgreementRecord, PlategaChargeRecord
 from prettylisavpn.config import Settings
 from prettylisavpn.connections import Postgres
@@ -117,6 +117,51 @@ async def test_payment_sources_exclusions_initial_charge_dedup_and_readonly_repo
             assert (await read_payment_history(session, now, "FREE"))["points"][-1][
                 "repeat_count"
             ] == 0
+        async with pg.session() as session:
+            origin = "https://test.prettylisavpn.com"
+            for state, owner, site in [
+                ("PAID", user, origin),
+                ("SENT", user, origin),
+                ("PENDING", user, origin),
+                ("REVIEW", user, origin),
+                ("CANCELED", user, origin),
+                ("PAID", test_user, origin),
+                ("PAID", user, "https://prettylisavpn.com"),
+            ]:
+                digest = None
+                if state in ("PAID", "SENT", "REVIEW"):
+                    digest = uuid4().hex
+                    session.add(
+                        GiftRecord(
+                            digest=digest,
+                            environment=site,
+                            months=1,
+                            redeemed_at=now if state == "SENT" else None,
+                        )
+                    )
+                    await session.flush()
+                session.add(
+                    GiftOrder(
+                        id=uuid4(),
+                        buyer=owner.id,
+                        environment=site,
+                        request_id=uuid4(),
+                        months=1,
+                        amount_minor=19900,
+                        state=state,
+                        created_at=now - timedelta(days=1),
+                        digest=digest,
+                        attempts=1,
+                        paid_at=now if digest and state != "SENT" else None,
+                    )
+                )
+            await session.flush()
+            history = await read_payment_history(session, now, None, origin)
+            yesterday, today = history["points"][-2:]
+            assert yesterday["gift_count"] == yesterday["gift_estimated_count"] == 1
+            assert today["gift_count"] == 2 and today["gift_rub_minor"] == 39800
+            assert today["repeat_count"] == 4 and today["first_count"] == 0
+            await session.rollback()
         # Additive field; stored daily snapshots need no rewrite.
         service = ProductAnalyticsService(pg)
         await service.refresh(now)

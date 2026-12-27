@@ -17,3 +17,23 @@ Charts cover the same two-calendar-month horizon plus today's incomplete day, in
 Unit and PostgreSQL tests cover lifetime classification before filtering, cross-currency payments, midnight boundaries, future exclusion, duplicates, sandbox/test/no-charge exclusions, recurring initial-charge deduplication, and the existing analytics service contract. Dashboard tests validate contiguous dates, counts, minor units and currency series; render checks verify placement, switching and precision.
 
 Actual product commits, CI build SHA/run/attempt, artifact digests, rollout and read-only HTTP/HA checks are recorded in the PR after the last push. This source document does not claim deployment. Test and production use the shared business database; synthetic payment tests run only on disposable local/CI PostgreSQL. No real purchase or provider callback is used as a deployment test.
+
+## Certificate sales · Test · backend 1.10.5 → 1.10.6 · dashboard 0.26.0 → 0.26.1
+
+The existing payment charts show a separate certificate count and gross RUB amount
+for Premium in the configured website origin. The confirmation transaction issues
+one gift per paid order. A linked digest survives delivery retries, delivery failure
+and redemption. Standalone codes and unconfirmed orders do not count. Test and
+DEMO buyers are excluded when identifiable. Deleted buyers retain their sales.
+Subscription classification is independent. No currency conversion.
+
+Apply additive migration 0070 before starting the new backend and gift worker.
+Use server confirmation time in GMT+3. For older confirmed orders missing paid_at
+use creation day and disclose the estimated count. Schema 1 adds gift_count,
+gift_rub_minor and gift_estimated_count to daily points. Older dashboards ignore
+these fields. New dashboards disclose missing certificate data on older APIs.
+No client, route or snapshot changes. Roll back code before dropping the column.
+
+Isolated PostgreSQL validation only. Confirm database isolation before Test
+publication. See PR for product SHA, workflow run/attempt, artifacts and deployment
+status. No production rollout included.

@@ -49,7 +49,8 @@ ACTIVITY_EVENTS = (
 
 
 class ProductAnalyticsService:
-    def __init__(self, postgres: Postgres) -> None:
+    def __init__(self, postgres: Postgres, website_origin: str | None = None) -> None:
+        self.website_origin = website_origin
         self.postgres = postgres
 
     async def latest(
@@ -91,7 +92,9 @@ class ProductAnalyticsService:
                 "plan": plan_key(plan),
                 "country_history": current["country_history"],
                 "duration_history": current["duration_history"],
-                "payment_history": await read_payment_history(session, now, plan),
+                "payment_history": await read_payment_history(
+                    session, now, plan, self.website_origin
+                ),
                 "live": live,
                 # Keep the additive 0.45 contract for dashboards during rollout.
                 "device_today": {

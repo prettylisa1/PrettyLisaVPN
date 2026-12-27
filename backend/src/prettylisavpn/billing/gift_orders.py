@@ -194,6 +194,7 @@ class GiftOrders:
                     .returning(GiftRecord.digest)
                 ):
                     row.digest, row.nonce, row.state = digest, nonce, "PAID"
+                    row.paid_at = datetime.now(UTC)
                     row.redirect = None
                     row.attempts = 0
                     row.next_attempt = datetime.now(UTC)
