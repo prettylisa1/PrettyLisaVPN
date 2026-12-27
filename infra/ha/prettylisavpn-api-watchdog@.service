@@ -1,0 +1,22 @@
+[Unit]
+Description=PrettyLisaVPN API availability witness %i
+After=network-online.target docker.service prettylisavpn-ha-guard.service prettylisavpn-ha-monitor.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 -IB /opt/prettylisavpn-ha/bin/api_watchdog.py %i
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+Environment=DOCKER_CONFIG=/run/prettylisavpn-api-watchdog
+RuntimeDirectory=prettylisavpn-api-watchdog
+
+[Install]
+WantedBy=multi-user.target
