@@ -13,6 +13,7 @@ from prettylisavpn.client_vpn.methods import METHODS
 from prettylisavpn.client_vpn.model import ClientLeaseRecord
 from prettylisavpn.connections import Postgres
 from prettylisavpn.fleet.method_check_model import MethodCheckRecord
+from prettylisavpn.fleet.route_report import route_report
 from prettylisavpn.fleet.selection_history import load_selection_history
 from prettylisavpn.fleet.service_checks import daily_slot
 from prettylisavpn.product_analytics.activity import is_test_account
@@ -96,6 +97,7 @@ class MethodAnalytics:
                 "timezone": "GMT+3",
                 "plan": plan_key(plan),
                 "methods": items,
+                "quality": await route_report(session, now, plan),
                 "selection_history": await load_selection_history(session, now, "methods", plan),
                 "selection": {
                     "active_sessions": total,
