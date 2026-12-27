@@ -38,7 +38,7 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
     try:
-        await run(ProductAnalyticsService(postgres), stop)
+        await run(ProductAnalyticsService(postgres, settings.public_website_origin), stop)
     finally:
         await postgres.close()
 

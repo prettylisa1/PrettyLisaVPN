@@ -5,10 +5,10 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from prettylisavpn.billing.model import BillingOperationRecord
+from prettylisavpn.billing.model import BillingOperationRecord, GiftOrder
 from prettylisavpn.billing.platega_model import PlategaAgreementRecord, PlategaChargeRecord
 from prettylisavpn.demo.domain import is_demo_email
 from prettylisavpn.fleet.domain import FleetError
@@ -36,8 +36,19 @@ class Payment:
     plan: str
 
 
+@dataclass(frozen=True)
+class GiftSale:
+    at: datetime
+    amount_minor: int
+    estimated_date: bool
+
+
 def payment_history(
-    payments: list[Payment], now: datetime, plan: PlanFilter = None
+    payments: list[Payment],
+    now: datetime,
+    plan: PlanFilter = None,
+    *,
+    gifts: tuple[GiftSale, ...] = (),
 ) -> dict[str, Any]:
     first_day, today = two_months_before(day(now)), day(now)
     points: dict[date, dict[str, Any]] = {}
@@ -46,9 +57,19 @@ def payment_history(
         points[point_date] = {
             "date": point_date.isoformat(),
             "first_count": 0,
+            "gift_count": 0,
+            "gift_rub_minor": 0,
+            "gift_estimated_count": 0,
             "repeat_count": 0,
             "amount_minor": {currency: {"first": 0, "repeat": 0} for currency in ("RUB", "USD")},
         }
+    if matches_plan("PREMIUM", plan):
+        for gift in gifts:
+            point = points.get(day(gift.at))
+            if point is not None and gift.at <= now:
+                point["gift_count"] += 1
+                point["gift_rub_minor"] += gift.amount_minor
+                point["gift_estimated_count"] += int(gift.estimated_date)
     accounts: set[UUID] = set()
     seen: set[str] = set()
     for payment in sorted(payments, key=lambda item: (item.at, item.identity)):
@@ -75,7 +96,7 @@ def payment_history(
 
 
 async def read_payment_history(
-    session: AsyncSession, now: datetime, plan: PlanFilter
+    session: AsyncSession, now: datetime, plan: PlanFilter, website_origin: str | None = None
 ) -> dict[str, Any]:
     operations = BillingOperationRecord
     rows = await session.execute(
@@ -141,4 +162,23 @@ async def read_payment_history(
                     "PREMIUM",
                 )
             )
-    return payment_history(payments, now, plan)
+    gifts: tuple[GiftSale, ...] = ()
+    if website_origin and matches_plan("PREMIUM", plan):
+        # Only a verified charge creates a digest. Delivery may later fail or be retried.
+        sale_at = func.coalesce(GiftOrder.paid_at, GiftOrder.created_at)
+        sales = await session.execute(
+            select(sale_at, GiftOrder.amount_minor, GiftOrder.paid_at, UserRecord.email)
+            .outerjoin(UserRecord, UserRecord.id == GiftOrder.buyer)
+            .where(
+                GiftOrder.environment == website_origin,
+                GiftOrder.digest.is_not(None),
+                sale_at >= now - timedelta(days=64),
+                sale_at <= now,
+            )
+        )
+        gifts = tuple(
+            GiftSale(at, amount, paid_at is None)
+            for at, amount, paid_at, email in sales
+            if email is None or not (is_test_account(email) or is_demo_email(email))
+        )
+    return payment_history(payments, now, plan, gifts=gifts)
