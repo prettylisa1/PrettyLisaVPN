@@ -45,15 +45,23 @@ func TestSplitRoutesRealFlowsAndFakeDNS(t *testing.T) {
 		return l.Addr().String()
 	}
 	vpn, direct := listener("V"), listener("D")
+	t.Run("default", func(t *testing.T) { checkSplitFlows(t, vpn, direct, false) })
+	t.Run("android", func(t *testing.T) { checkSplitFlows(t, vpn, direct, true) })
+}
+
+func checkSplitFlows(t *testing.T, vpn, direct string, android bool) {
 	for _, mode := range []string{"include", "exclude"} {
 		t.Run(mode, func(t *testing.T) {
 			p := sample("VLESS_TLS")
 			p.Routing = &Routing{Mode: mode, Domains: []string{"exact.example.com", "*.sub.example.com", "ifconfig.me", "*.ifconfig.me"}, IPv4CIDRs: []string{"91.108.4.0/22", "149.154.160.0/20"}}
 			if mode == "exclude" {
 				// Explicit exclusions must not override the API verification routes.
-				p.Routing.Domains = append(p.Routing.Domains, "api.prettylisavpn.com", "api.test.prettylisavpn.com")
+				p.Routing.Domains = append(p.Routing.Domains, "api.prettylisavpn.com", "api.test.prettylisavpn.com", "api-a.prettylisavpn.com", "api-b.prettylisavpn.com")
 			}
-			data, _ := p.CoreConfig(true)
+			data, err := p.coreConfig(true, android)
+			if err != nil {
+				t.Fatal(err)
+			}
 			var config map[string]any
 			if json.Unmarshal(data, &config) != nil {
 				t.Fatal("config")
@@ -100,6 +108,9 @@ func TestSplitRoutesRealFlowsAndFakeDNS(t *testing.T) {
 				{domain: "ifconfig.me.attacker.invalid"},
 				{domain: "api.test.prettylisavpn.com.attacker.invalid"},
 				{domain: "api.prettylisavpn.com", forceVPN: true},
+				{domain: "api-a.prettylisavpn.com", selected: mode == "exclude", forceVPN: android},
+				{domain: "api-b.prettylisavpn.com", selected: mode == "exclude", forceVPN: android},
+				{domain: "api-a.prettylisavpn.com.attacker.invalid"},
 				{domain: "api.test.prettylisavpn.com", forceVPN: true},
 				{domain: "ifconfig.me", forceVPN: true},
 				{domain: "www.ifconfig.me", forceVPN: true},
@@ -271,6 +282,9 @@ func TestAndroidSplitDirectDNSWithUnavailableVPNResolver(t *testing.T) {
 			p.Routing = &Routing{Mode: tc.mode, Domains: []string{
 				"*.selected.example.com", "api.test.prettylisavpn.com", "*.ifconfig.me",
 			}}
+			if tc.mode == "exclude" {
+				p.Routing.Domains = append(p.Routing.Domains, "api-a.prettylisavpn.com", "api-b.prettylisavpn.com")
+			}
 			data, err := p.coreConfig(true, tc.splitDNS)
 			if err != nil {
 				t.Fatal(err)
@@ -385,7 +399,7 @@ func TestAndroidSplitDirectDNSWithUnavailableVPNResolver(t *testing.T) {
 			for _, path := range tc.directQueries {
 				checkRequest(path, tc.directHost)
 			}
-			for _, domain := range []string{tc.vpnHost, "api.test.prettylisavpn.com", "www.ifconfig.me"} {
+			for _, domain := range []string{tc.vpnHost, "api.prettylisavpn.com", "api-a.prettylisavpn.com", "api-b.prettylisavpn.com", "api.test.prettylisavpn.com", "www.ifconfig.me"} {
 				ips, _, err := client.LookupIP(domain, xdns.IPOption{IPv4Enable: true})
 				if tc.vpnAvailable {
 					if err != nil || len(ips) != 1 {
