@@ -288,6 +288,7 @@ async def test_gift_payment_recovery_and_retry(access_state, origin):
         async with pg.session() as s:
             row = await s.get(GiftOrder, order)
             assert row.state == "PAID"
+            assert row.paid_at is not None
             code = present(b"fixture", order, row.nonce)
             digest = row.digest
         await due()

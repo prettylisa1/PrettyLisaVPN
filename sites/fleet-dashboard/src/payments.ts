@@ -1,7 +1,7 @@
 import type { Series } from "./analytics";
 
 export type Currency = "RUB" | "USD";
-export type PaymentPoint = { date: string; first_count: number; repeat_count: number; amount_minor: Record<Currency, { first: number; repeat: number }> };
+export type PaymentPoint = { date: string; gift_count?: number; gift_rub_minor?: number; gift_estimated_count?: number; first_count: number; repeat_count: number; amount_minor: Record<Currency, { first: number; repeat: number }> };
 export type PaymentHistory = { schema: 1; plan: string; timezone: "GMT+3"; updated_at: string; from_date: string; through_date: string; partial_date: string; points: PaymentPoint[] };
 
 export function readPaymentHistory(value: unknown): PaymentHistory {
@@ -12,6 +12,11 @@ export function readPaymentHistory(value: unknown): PaymentHistory {
   data.points.forEach((point, i) => {
     const expected = new Date(Date.parse(data.from_date) + i * 86400_000).toISOString().slice(0, 10);
     if (!point || point.date !== expected || !integer(point.first_count) || !integer(point.repeat_count) || !point.amount_minor) throw new Error("Invalid payment point");
+    if (point.gift_count !== undefined || point.gift_rub_minor !== undefined || point.gift_estimated_count !== undefined || data.points[0].gift_count !== undefined) {
+      if (!integer(point.gift_count) || !integer(point.gift_rub_minor) || !integer(point.gift_estimated_count) ||
+          data.points[0].gift_count === undefined || point.gift_estimated_count > point.gift_count ||
+          (point.gift_count === 0) !== (point.gift_rub_minor === 0)) throw new Error("Invalid certificate sales");
+    }
     for (const currency of ["RUB", "USD"] as const) for (const kind of ["first", "repeat"] as const) {
       if (!integer(point.amount_minor[currency]?.[kind])) throw new Error("Invalid payment amount");
     }
@@ -25,9 +30,16 @@ export function readPaymentHistory(value: unknown): PaymentHistory {
 }
 
 export function paymentSeries(data: PaymentHistory, currency?: Currency): Series[] {
-  return (["first", "repeat"] as const).map(kind => ({
+  const series: Series[] = (["first", "repeat"] as const).map(kind => ({
     name: kind === "first" ? "Первая оплата" : "Повторные оплаты",
     color: kind === "first" ? "#5f22d9" : "#17655c", dashed: kind === "repeat",
     values: data.points.map(point => currency ? point.amount_minor[currency][kind] / 100 : point[`${kind}_count`]),
   }));
+  if (currency !== "USD" && data.points[0]?.gift_count !== undefined) {
+    series.push({
+      name: "Сертификаты", color: "#b45309",
+      values: data.points.map(point => currency ? point.gift_rub_minor! / 100 : point.gift_count!),
+    });
+  }
+  return series;
 }

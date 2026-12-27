@@ -17,3 +17,24 @@ Charts cover the same two-calendar-month horizon plus today's incomplete day, in
 Unit and PostgreSQL tests cover lifetime classification before filtering, cross-currency payments, midnight boundaries, future exclusion, duplicates, sandbox/test/no-charge exclusions, recurring initial-charge deduplication, and the existing analytics service contract. Dashboard tests validate contiguous dates, counts, minor units and currency series; render checks verify placement, switching and precision.
 
 Actual product commits, CI build SHA/run/attempt, artifact digests, rollout and read-only HTTP/HA checks are recorded in the PR after the last push. This source document does not claim deployment. Test and production use the shared business database; synthetic payment tests run only on disposable local/CI PostgreSQL. No real purchase or provider callback is used as a deployment test.
+
+## Certificate sales · Production · backend 1.11.5 → 1.11.6 · dashboard 0.26.0 → 0.26.1
+
+The existing payment charts show a separate certificate count and gross RUB amount
+for Premium in the configured website origin. The confirmation transaction issues
+one gift per paid order. A linked digest survives delivery retries, delivery failure
+and redemption. Standalone codes and unconfirmed orders do not count. Test and
+DEMO buyers are excluded when identifiable. Deleted buyers retain their sales.
+Subscription classification is independent. No currency conversion.
+
+Verify shared schema 0070 before rollout. Test has already applied this migration.
+Use server confirmation time in GMT+3. For older confirmed orders missing paid_at
+use creation day and disclose the estimated count. Schema 1 adds gift_count,
+gift_rub_minor and gift_estimated_count to daily points. Older dashboards ignore
+these fields. New dashboards disclose missing certificate data on older APIs.
+No client, route or snapshot changes. Roll back code before dropping the column.
+
+Port the report from develop 9981605d onto production, retaining the existing
+domain-specific checkout, PDF and delivery. Keep one active writer. Stage the
+same verified image and dashboard on the standby first. See the production PR
+for final SHA, run/attempt, artifacts and deployment status.
