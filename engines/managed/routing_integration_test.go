@@ -45,11 +45,12 @@ func TestSplitRoutesRealFlowsAndFakeDNS(t *testing.T) {
 		return l.Addr().String()
 	}
 	vpn, direct := listener("V"), listener("D")
-	t.Run("default", func(t *testing.T) { checkSplitFlows(t, vpn, direct, false) })
-	t.Run("android", func(t *testing.T) { checkSplitFlows(t, vpn, direct, true) })
+	t.Run("default", func(t *testing.T) { checkSplitFlows(t, vpn, direct, true, false) })
+	t.Run("android", func(t *testing.T) { checkSplitFlows(t, vpn, direct, true, true) })
+	t.Run("windows", func(t *testing.T) { checkSplitFlows(t, vpn, direct, false, false) })
 }
 
-func checkSplitFlows(t *testing.T, vpn, direct string, android bool) {
+func checkSplitFlows(t *testing.T, vpn, direct string, mobile, android bool) {
 	for _, mode := range []string{"include", "exclude"} {
 		t.Run(mode, func(t *testing.T) {
 			p := sample("VLESS_TLS")
@@ -58,7 +59,7 @@ func checkSplitFlows(t *testing.T, vpn, direct string, android bool) {
 				// Explicit exclusions must not override the API verification routes.
 				p.Routing.Domains = append(p.Routing.Domains, "api.prettylisavpn.com", "api.test.prettylisavpn.com", "api-a.prettylisavpn.com", "api-b.prettylisavpn.com")
 			}
-			data, err := p.coreConfig(true, android)
+			data, err := p.coreConfig(mobile, android)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,8 +109,8 @@ func checkSplitFlows(t *testing.T, vpn, direct string, android bool) {
 				{domain: "ifconfig.me.attacker.invalid"},
 				{domain: "api.test.prettylisavpn.com.attacker.invalid"},
 				{domain: "api.prettylisavpn.com", forceVPN: true},
-				{domain: "api-a.prettylisavpn.com", selected: mode == "exclude", forceVPN: android},
-				{domain: "api-b.prettylisavpn.com", selected: mode == "exclude", forceVPN: android},
+				{domain: "api-a.prettylisavpn.com", selected: mode == "exclude", forceVPN: android || !mobile},
+				{domain: "api-b.prettylisavpn.com", selected: mode == "exclude", forceVPN: android || !mobile},
 				{domain: "api-a.prettylisavpn.com.attacker.invalid"},
 				{domain: "api.test.prettylisavpn.com", forceVPN: true},
 				{domain: "ifconfig.me", forceVPN: true},
