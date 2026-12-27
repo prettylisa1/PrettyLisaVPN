@@ -31,7 +31,12 @@ def fetch(host: str, path: str, port: int = 8008) -> dict[str, Any]:
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError("not ready")
-        value = json.loads(response.read(65536))
+        # Peer snapshots contain seven days of counters. Match the monitor limit.
+        limit = 1048576 if path == "/snapshot" else 65536
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("response too large")
+        value = json.loads(raw)
         if not isinstance(value, dict):
             raise ValueError("invalid response")
         return value

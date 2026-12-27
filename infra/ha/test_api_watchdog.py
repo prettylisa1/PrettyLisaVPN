@@ -120,6 +120,18 @@ class WatchdogTests(unittest.TestCase):
                     with patch.dict(obj, {key: value}):
                         self.assertFalse(w.standby_safe(ACTIVE, PEER, 11))
 
+    def test_full_peer_snapshot_and_bounded_responses(self):
+        with patch.object(w, "HTTPConnection") as connection:
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({"node": {"hours": "x" * 100000}}).encode()
+            self.assertIn("node", w.fetch("peer", "/snapshot", 18091))
+            with self.assertRaises(ValueError):
+                w.fetch("peer", "/ready")
+            response.read.return_value = b" " * 1048577
+            with self.assertRaisesRegex(ValueError, "too large"):
+                w.fetch("peer", "/snapshot", 18091)
+
     def test_dependencies(self):
         with patch.object(
             w,
