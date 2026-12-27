@@ -73,6 +73,11 @@ func (r *Routing) apply(config map[string]any, splitDNS bool) {
 		"full:api.test.prettylisavpn.com",
 		"domain:ifconfig.me",
 	}
+	if splitDNS {
+		// Android probes can use either failover entry. Keep both the lookup
+		// and the probe on the tunnel even when a user rule selects direct.
+		forcedVPN = append(forcedVPN, "full:api-a.prettylisavpn.com", "full:api-b.prettylisavpn.com")
+	}
 	rules := []any{
 		obj{"type": "field", "inboundTag": []string{"resolver"}, "outboundTag": "vpn"},
 		obj{"type": "field", "inboundTag": []string{"tun"}, "port": "53", "outboundTag": "dns"},
