@@ -22,6 +22,7 @@ from prettylisavpn.client_vpn.model import ClientLeaseRecord
 from prettylisavpn.client_vpn.node_admission import can_admit
 from prettylisavpn.client_vpn.quota import ClientQuotaRepository
 from prettylisavpn.client_vpn.relay_routes import Rank, route_history
+from prettylisavpn.client_vpn.route_quality import Priority, evidence_query, quality
 from prettylisavpn.config import Settings
 from prettylisavpn.connections import Postgres
 from prettylisavpn.devices.domain import DevicePlatform, DeviceStatus
@@ -219,8 +220,11 @@ class ClientVpnService:
         )
         now = datetime.now(UTC)
         async with self.postgres.session() as session, session.begin():
-            await session.scalar(
-                select(UserRecord).where(UserRecord.id == identity.user_id).with_for_update()
+            evidence = await session.scalar(
+                select(evidence_query(now, data.method))
+                .select_from(UserRecord)
+                .where(UserRecord.id == identity.user_id)
+                .with_for_update()
             )
             # Read principals after taking the account lock. Combining that read
             # with the lock could retain a pre-revocation READ COMMITTED snapshot.
@@ -341,7 +345,8 @@ class ClientVpnService:
                 )
             ).all()
             nodes = {node.id: node for node in locked}
-            ranks: dict[UUID, Rank] = {}
+            history = quality(evidence, now, identity.device_id)
+            ranks: dict[UUID, Priority] = {}
             choices: dict[UUID, tuple[FleetNodeRecord, int]] = {}
             if data.method.endswith("_relay"):
                 routes = await route_history(
@@ -406,12 +411,25 @@ class ClientVpnService:
                 for exit_id, exit_node in nodes.items():
                     if exit_node.group == "INTERMEDIATE":
                         continue
-                    rank, index = min(
-                        (routes.rank((entry.id, exit_id)), i) for i, (entry, _) in enumerate(relays)
-                    )
-                    ranks[exit_id] = rank
-                    choices[exit_id] = relays[index]
-                candidates.sort(key=lambda item: ranks.get(UUID(item["id"]), Rank.FAILED))
+                    options = []
+                    for i, (entry, _) in enumerate(relays):
+                        key = (data.method, entry.id, exit_id)
+                        rank = routes.rank((entry.id, exit_id))
+                        if rank == Rank.FAILED or history.paths[key].block_until(now):
+                            continue
+                        options.append((history.priority(key, rank == Rank.VERIFIED), i))
+                    if options:
+                        ranks[exit_id], index = min(options)
+                        choices[exit_id] = relays[index]
+            else:
+                for exit_id in nodes:
+                    direct = (data.method, None, exit_id)
+                    if not history.paths[direct].block_until(now):
+                        ranks[exit_id] = history.priority(direct)
+            candidates = [item for item in candidates if UUID(item["id"]) in ranks]
+            candidates.sort(key=lambda item: ranks[UUID(item["id"])])
+            if not candidates and data.method.endswith("_relay"):
+                raise FleetError("VPN_NO_AVAILABLE_RELAY", 503)
             for candidate in candidates:
                 node = nodes.get(UUID(candidate["id"]))
                 if (
@@ -478,8 +496,6 @@ class ClientVpnService:
                 relay: FleetNodeRecord | None = None
                 relay_port: int | None = None
                 if data.method.endswith("_relay"):
-                    if ranks[node.id] == Rank.FAILED:
-                        raise FleetError("VPN_NO_AVAILABLE_RELAY", 503)
                     relay, relay_port = choices[node.id]
                 row = ClientLeaseRecord(
                     id=lease_id(self.settings.fleet_shared_nodes),

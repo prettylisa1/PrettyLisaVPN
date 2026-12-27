@@ -6,6 +6,9 @@
 
 ## Unreleased
 
+- Backend 1.11.6 → 1.11.7, Dashboard 0.26.1 → 0.26.2. Рейтинг VPN-маршрутов по
+  подтверждениям, повторам и контрольным проверкам. [Качество подключений](docs/route-quality.md).
+
 - Windows 1.4.1 и Android TV 1.1.1 (12), managed engine 0.9.4.
   В выборочных режимах проверка VPN через обе точки API остаётся в туннеле.
   [Проверка маршрутизации](docs/android-routing-diagnostics.md).
