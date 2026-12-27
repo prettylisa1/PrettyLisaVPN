@@ -167,7 +167,8 @@ jobs:
         working-directory: apps/android
     steps:
       - uses: actions/checkout@v5
-      - name: Reserve space for release APKs and the emulator system image
+      - &reserve-emulator-space
+        name: Reserve space for release APKs and the emulator system image
         if: runner.environment == 'github-hosted'
         run: |
           df -h /
@@ -370,6 +371,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - *reserve-emulator-space
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
@@ -408,6 +410,7 @@ jobs:
       matrix:
         api: [26, 35, 36]
     steps:
+      - *reserve-emulator-space
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
