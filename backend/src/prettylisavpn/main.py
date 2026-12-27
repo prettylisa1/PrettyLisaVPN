@@ -211,7 +211,9 @@ def create_app(
                         CardlinkAPI(config.cardlink_api_token),
                         PostgresCardlinkReceipts(cast(Postgres, pg)),
                     )
-                app.state.product_analytics = ProductAnalyticsService(cast(Postgres, pg))
+                app.state.product_analytics = ProductAnalyticsService(
+                    cast(Postgres, pg), config.public_website_origin
+                )
                 activity_sink = DatabaseActivitySink(cast(Postgres, pg))
                 app.state.app_versions = AppVersionAnalytics(cast(Postgres, pg))
                 app.state.fleet_settings = config

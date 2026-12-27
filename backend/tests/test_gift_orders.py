@@ -53,13 +53,14 @@ async def test_invalid_price():
 @pytest.mark.parametrize(
     ("state", "amount", "expected"),
     [
+        ("CONFIRMED", 39900, "PAID"),
         ("CONFIRMED", 100, "REVIEW"),
         ("CANCELED", 39900, "CANCELED"),
         ("PENDING", 39900, "PENDING"),
         ("DISPUTED", 39900, "REVIEW"),
     ],
 )
-async def test_no_issue_without_matching_confirmation(state, amount, expected):
+async def test_issue_only_with_matching_confirmation(state, amount, expected):
     api, mail, s = AsyncMock(), AsyncMock(), AsyncMock()
     svc = GiftOrders(AsyncMock(), AsyncMock(), api, mail, b"k")
     row = GiftOrder(id=uuid4(), provider_id=uuid4(), amount_minor=39900, state="PENDING")
@@ -74,5 +75,10 @@ async def test_no_issue_without_matching_confirmation(state, amount, expected):
     )
     await svc.reconcile(s, row)
     assert row.state == expected
-    s.scalar.assert_not_called()
+    if expected == "PAID":
+        assert row.paid_at is not None and row.digest
+        s.scalar.assert_awaited_once()
+    else:
+        assert row.paid_at is None and row.digest is None
+        s.scalar.assert_not_called()
     mail.send.assert_not_called()

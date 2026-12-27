@@ -26,3 +26,16 @@ test("payment history rejects missing days, mixed dates, malformed counts and am
   ]) { const data = fixture(); mutate(data); assert.throws(() => readPaymentHistory(data)); }
   assert.throws(() => readPaymentHistory(null));
 });
+
+test("gift sales appear once in counts and RUB only, with complete daily data", () => {
+  const data = fixture();
+  Object.assign(data.points[0], { gift_count: 0, gift_rub_minor: 0, gift_estimated_count: 0 });
+  assert.throws(() => readPaymentHistory(data));
+  Object.assign(data.points[1], { gift_count: 2, gift_rub_minor: 99999, gift_estimated_count: 1 });
+  const report = readPaymentHistory(data);
+  assert.deepEqual(paymentSeries(report).map(s => s.values), [[0, 1], [0, 2], [0, 2]]);
+  assert.deepEqual(paymentSeries(report, "RUB")[2].values, [0, 999.99]);
+  assert.equal(paymentSeries(report, "USD").length, 2);
+  data.points[1].gift_estimated_count = 3;
+  assert.throws(() => readPaymentHistory(data));
+});
