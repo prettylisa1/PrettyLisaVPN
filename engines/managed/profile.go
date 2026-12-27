@@ -22,7 +22,7 @@ import (
 	"github.com/xtls/xray-core/core"
 )
 
-const Version = "0.9.3"
+const Version = "0.9.4"
 const CoreVersion = "26.10.21"
 const MaxProfileBytes = 64 * 1024
 
@@ -276,7 +276,7 @@ func (p Profile) coreConfig(mobile, splitDNS bool) ([]byte, error) {
 			obj{"type": "field", "inboundTag": []string{"tun"}, "outboundTag": "vpn"},
 		}}
 	}
-	p.Routing.apply(config, splitDNS)
+	p.Routing.apply(config, mobile, splitDNS)
 	return json.Marshal(config)
 }
 

@@ -61,7 +61,7 @@ public class ReleaseRuntimeTest {
 
     @Test public void managedJniLoadsCreatesAndStopsRealEngine() throws Exception {
         Class<?> mobile = Class.forName("com.prettylisavpn.enginecore.mobile.Mobile", true, target.getClassLoader());
-        assertEquals("0.9.3", mobile.getMethod("version").invoke(null));
+        assertEquals("0.9.4", mobile.getMethod("version").invoke(null));
         Object engine = mobile.getMethod("newEngine").invoke(null);
         assertEquals(false, engine.getClass().getMethod("running").invoke(engine));
         engine.getClass().getMethod("stop").invoke(engine);

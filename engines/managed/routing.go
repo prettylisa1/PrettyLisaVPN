@@ -49,7 +49,7 @@ func (r *Routing) validate() error {
 	return nil
 }
 
-func (r *Routing) apply(config map[string]any, splitDNS bool) {
+func (r *Routing) apply(config map[string]any, mobile, splitDNS bool) {
 	if r == nil || (r.Mode == "all" && !r.Automatic) {
 		return
 	}
@@ -73,8 +73,8 @@ func (r *Routing) apply(config map[string]any, splitDNS bool) {
 		"full:api.test.prettylisavpn.com",
 		"domain:ifconfig.me",
 	}
-	if splitDNS {
-		// Android probes can use either failover entry. Keep both the lookup
+	if !mobile || splitDNS {
+		// Windows and Android probes can use either failover entry. Keep both the lookup
 		// and the probe on the tunnel even when a user rule selects direct.
 		forcedVPN = append(forcedVPN, "full:api-a.prettylisavpn.com", "full:api-b.prettylisavpn.com")
 	}

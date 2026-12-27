@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+- Windows 1.4.1 и Android TV 1.1.1 (12), managed engine 0.9.4.
+  В выборочных режимах проверка VPN через обе точки API остаётся в туннеле.
+  [Проверка маршрутизации](docs/android-routing-diagnostics.md).
+
 - Android 1.4.2 (95), managed engine 0.9.3. В выборочном режиме проверка
   подключения через резервные адреса API и их DNS-запросы остаются внутри VPN.
   [Проверка маршрутизации](docs/android-routing-diagnostics.md#android-142).
