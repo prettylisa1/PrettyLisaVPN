@@ -26,6 +26,7 @@ class SessionCoordinator(
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     private val demoIdentity: () -> String = { throw AuthFailure("demo_identity_unavailable") },
     private val legacyDemoIdentity: () -> String? = { null },
+    private val onSession: (String) -> Unit = {},
 ) {
     private val mutex = Mutex()
     private var access: String? = null
@@ -81,6 +82,7 @@ class SessionCoordinator(
         needsRecovery = profile == null
         storage { vault.write(tokens.credentials) }
         access = tokens.access
+        runCatching { onSession(tokens.access) }
         accessUntil = elapsedMillis() + (tokens.ttlSeconds.coerceAtMost(86_400) * 1_000 - 5_000).coerceAtLeast(0)
     }
     private suspend fun bearer(): String {

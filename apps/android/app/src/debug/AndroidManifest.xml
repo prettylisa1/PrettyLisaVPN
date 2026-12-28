@@ -1,6 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <queries><package android:name="com.prettylisavpn.android" /></queries>
     <application>
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="test.prettylisavpn.com" android:path="/open-android/" />
+            </intent-filter>
+        </activity>
         <!-- Different signing identities cannot share a signature permission on API 26.
              Every call verifies Binder UID, exact package and private release certificate. -->
         <provider android:name=".auth.LegacyDemoIdentityProvider"

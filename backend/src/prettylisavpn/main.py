@@ -75,6 +75,8 @@ from prettylisavpn.fleet.service import FleetService
 from prettylisavpn.locations import router as locations_router
 from prettylisavpn.logging import configure_logging
 from prettylisavpn.main_errors import error_response
+from prettylisavpn.marketing.router import router as marketing_router
+from prettylisavpn.marketing.worker import run as run_marketing
 from prettylisavpn.product_analytics.activity import DatabaseActivitySink
 from prettylisavpn.product_analytics.app_versions import (
     AppVersionAnalytics,
@@ -216,6 +218,7 @@ def create_app(
                 )
                 activity_sink = DatabaseActivitySink(cast(Postgres, pg))
                 app.state.app_versions = AppVersionAnalytics(cast(Postgres, pg))
+                app.state.marketing_db = pg
                 app.state.fleet_settings = config
                 app.state.fleet = fleet or FleetService(cast(Postgres, pg), config)
                 app.state.valkey = cache
@@ -377,11 +380,19 @@ def create_app(
                     if app.state.billing_renewals is not None
                     else None
                 )
+                marketing_task = (
+                    asyncio.create_task(run_marketing(pg, monitor_stop))
+                    if marketing_enabled and isinstance(pg, Postgres)
+                    else None
+                )
                 logger.info("application_started")
                 try:
                     yield
                 finally:
                     monitor_stop.set()
+                    if marketing_task:
+                        marketing_task.cancel()
+                        await asyncio.gather(marketing_task, return_exceptions=True)
                     if gift_task:
                         await gift_task
                     if billing_task is not None:
@@ -427,6 +438,14 @@ def create_app(
     app.include_router(platega_router)
     app.include_router(fleet_router)
     app.include_router(analytics_router)
+    marketing_enabled = (
+        config.marketing_isolated
+        and not config.shared_control_plane
+        and config.environment in ("development", "test")
+        and config.public_website_origin == "https://test.prettylisavpn.com"
+    )
+    if marketing_enabled:
+        app.include_router(marketing_router)
     app.include_router(traffic_router)
 
     @app.exception_handler(DeviceAccessLimitedError)

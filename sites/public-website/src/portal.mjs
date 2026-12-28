@@ -184,6 +184,8 @@ export async function mountPortal(root) {
     }
   };
   async function request(path, body) {
+    if (path === "/operations" && ["SUBSCRIBE","RENEW"].includes(body?.action))
+      globalThis.dispatchEvent?.(new Event("plv-checkout"));
     const response = await fetch(api + path, {
       method: body === undefined ? "GET" : "POST",
       credentials: "same-origin",
@@ -201,6 +203,7 @@ export async function mountPortal(root) {
       error.status = response.status;
       throw error;
     }
+    if (path === "/overview") globalThis.dispatchEvent?.(new Event("plv-account"));
     return value;
   }
   function screen(title, text) {

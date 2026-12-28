@@ -11,6 +11,9 @@ import {
 } from "./pricing.mjs";
 
 const session = initHeaderSession();
+if (location.hostname === "test.prettylisavpn.com") {
+  import("./marketing.mjs").then(module => module.start()).catch(() => {});
+}
 const gifts = document.querySelector("[data-gifts]");
 if (gifts) import("./gifts.mjs").then(({ mountGifts }) => mountGifts(gifts, session));
 
