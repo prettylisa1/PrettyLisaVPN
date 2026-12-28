@@ -29,7 +29,8 @@ internal object Marketing {
             .callTimeout(6, TimeUnit.SECONDS).build()
     }
     private val enabled get() = BuildConfig.DEBUG && !BuildConfig.TELEVISION &&
-        BuildConfig.API_BASE_URL == "https://api.test.prettylisavpn.com"
+        (BuildConfig.API_BASE_URL == "https://api.test.prettylisavpn.com" ||
+            BuildConfig.API_BASE_URL == "https://127.0.0.1:18762")
 
     internal fun claim(url: String?): String? {
         val prefix = "https://test.prettylisavpn.com/open-android/?claim="

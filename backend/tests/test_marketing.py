@@ -2,8 +2,9 @@
 
 import os
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import httpx
@@ -77,13 +78,14 @@ def test_attribution_and_cohort():
 
 
 async def test_google_paging_and_csv(monkeypatch):
-    for k in ("CLIENT_ID", "CLIENT_SECRET", "DEVELOPER_TOKEN", "REFRESH_TOKEN", "CUSTOMER_ID"):
+    monkeypatch.delenv("GOOGLE_ADS_SERVICE_EMAIL", raising=False)
+    for k in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN", "CUSTOMER_ID"):
         monkeypatch.setenv("GOOGLE_ADS_" + k, "1234567890")
 
     def handle(req: httpx.Request):
         if req.url.host == "oauth2.googleapis.com":
             return httpx.Response(200, json={"access_token": "test"})
-        assert req.url.path.endswith("googleAds:search") and "developer-token" in req.headers
+        assert req.url.path.endswith("googleAds:search") and "developer-token" not in req.headers
         page = b"pageToken" in req.content
         return httpx.Response(
             200,
@@ -297,3 +299,22 @@ def test_marketing_requires_isolated_test():
     ]:
         app = create_app(settings.model_copy(update=override))
         assert ("/admin/marketing/overview" in app.openapi()["paths"]) is expected
+
+
+def test_service_identity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("GOOGLE_ADS_SERVICE_EMAIL", "reader@example.test")
+    monkeypatch.setenv("GOOGLE_ADS_CUSTOMER_ID", "1234567890")
+    key = tmp_path / "fixture"
+    monkeypatch.setenv("GOOGLE_ADS_PRIVATE_KEY_FILE", str(key))
+    assert ads.configured()
+    with pytest.raises(ValueError):
+        ads.grant()
+    key.write_bytes(b"fixture")
+    with patch.object(ads.jwt, "encode", return_value="signed") as encode:
+        assert ads.grant() == {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "signed",
+        }
+        claims = encode.call_args.args[0]
+        assert claims["aud"] == ads.TOKEN_URL and claims["exp"] - claims["iat"] == 1200
+        assert encode.call_args.kwargs == {"algorithm": "RS256"}

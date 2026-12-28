@@ -11,7 +11,7 @@ import {
 } from "./pricing.mjs";
 
 const session = initHeaderSession();
-if (location.hostname === "test.prettylisavpn.com") {
+if (location.hostname === "test.prettylisavpn.com" || location.origin === "http://127.0.0.1:18761") {
   import("./marketing.mjs").then(module => module.start()).catch(() => {});
 }
 const gifts = document.querySelector("[data-gifts]");

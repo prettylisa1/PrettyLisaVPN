@@ -15,6 +15,11 @@ require(sourceSha == "local" || sourceSha.matches(Regex("[0-9a-f]{40}")))
 
 val apiBaseUrl = providers.gradleProperty("apiBaseUrl").orElse("https://api.prettylisavpn.com").get()
 require(apiBaseUrl in listOf("https://api.prettylisavpn.com", "https://api.test.prettylisavpn.com"))
+val labResources = providers.gradleProperty("marketingLabResources").orNull
+if (labResources != null) {
+    require(!television && apiBaseUrl == "https://api.test.prettylisavpn.com")
+    require(file("$labResources/raw/lab_cert.pem").isFile)
+}
 val websiteBaseUrl = if (apiBaseUrl == "https://api.test.prettylisavpn.com") "https://test.prettylisavpn.com" else "https://prettylisavpn.com"
 // Unsigned artifacts are permitted only for CI verification, never for delivery.
 val releaseVerificationOnly = providers.gradleProperty("releaseVerificationOnly").orElse("false").get().toBooleanStrict()
@@ -84,9 +89,17 @@ android {
             keyPassword = "android"
         }
     }
+    if (labResources != null) {
+        sourceSets.getByName("debug").res.srcDirs("src/marketingLab/res", labResources)
+    }
     buildTypes {
         debug {
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = if (labResources != null) ".lab" else ".dev"
+            manifestPlaceholders["labSecurity"] = if (labResources != null) "@xml/lab_network" else "@null"
+            if (labResources != null) {
+                buildConfigField("String", "API_BASE_URL", "\"https://127.0.0.1:18762\"")
+                buildConfigField("String", "WEBSITE_BASE_URL", "\"http://127.0.0.1:18761\"")
+            }
         }
         release {
             isDebuggable = false

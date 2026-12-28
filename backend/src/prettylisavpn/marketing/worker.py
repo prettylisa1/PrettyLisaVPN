@@ -5,7 +5,6 @@ import logging
 import os
 from datetime import datetime, timedelta
 
-import httpx
 from sqlalchemy import text
 
 from prettylisavpn.connections import Postgres
@@ -29,7 +28,7 @@ async def cycle(pg: Postgres) -> None:
     if not ads.configured() or os.getenv("GOOGLE_ADS_SYNC") != "1":
         return
     today = datetime.now(MOSCOW).date()
-    async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
+    async with ads.google_client() as client:
         rows = await ads.google(client, today - timedelta(days=7), today - timedelta(days=1))
     if rows:
         async with pg.session() as db, db.begin():

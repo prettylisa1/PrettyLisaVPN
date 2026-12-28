@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <queries><package android:name="com.prettylisavpn.android" /></queries>
-    <application>
+    <application android:networkSecurityConfig="${labSecurity}">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

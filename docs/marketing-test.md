@@ -113,10 +113,18 @@ day,source,campaign,name,impressions,clicks,cost,currency,rate
 просмотра. Повтор одинакового набора не увеличивает расходы. Обновлённый набор
 заменяет значения совпавших ключей, отсутствующие строки не удаляет.
 
-Для подключения чтения нужны Google Ads developer token и OAuth доступ с
-https://www.googleapis.com/auth/adwords. Передавать в окружении процесса backend
+Для чтения реального аккаунта требуется [Explorer или выше](https://developers.google.com/google-ads/api/docs/api-policy/access-levels) в проекте Google Cloud и OAuth с областью
+https://www.googleapis.com/auth/adwords. На Linux возможен [сервисный аккаунт](https://developers.google.com/google-ads/api/docs/oauth/service-accounts)
+с ролью «Только чтение» в Ads. Передать GOOGLE_ADS_CUSTOMER_ID,
+GOOGLE_ADS_SERVICE_EMAIL и GOOGLE_ADS_PRIVATE_KEY_FILE (файл PEM только для
+чтения, RS256 через PyJWT с cryptography в Linux-образе). Регистрировать в
+Google только открытый сертификат. Следить за сроком действия и менять ключ
+до его окончания. GOOGLE_ADS_PROXY позволяет направить запросы через отдельный
+прокси CONNECT только к oauth2.googleapis.com и googleads.googleapis.com на 443.
+Developer token [больше не нужен](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
+Для альтернативного OAuth от имени пользователя передавать в окружении процесса backend
 из хранилища секретов GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET,
-GOOGLE_ADS_REFRESH_TOKEN, GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_CUSTOMER_ID.
+GOOGLE_ADS_REFRESH_TOKEN, GOOGLE_ADS_CUSTOMER_ID.
 При работе через управляющий аккаунт также GOOGLE_ADS_LOGIN_CUSTOMER_ID.
 Секреты не помещать в браузер, репозиторий, чат или логи.
 В тесте сначала проверить ручной предпросмотр и сверить с CSV. Ожидаемый пояс
@@ -134,6 +142,25 @@ campaign.id/name, segments.date и metrics.impressions/clicks/cost_micros
 [Авторизация](https://developers.google.com/google-ads/api/rest/auth),
 [версии](https://developers.google.com/google-ads/api/docs/release-notes),
 [проверка событий](https://developers.google.com/data-manager/api/reference/rest/v1/events/ingest).
+
+## Закрытый стенд
+
+Отдельная внутренняя сеть Docker без публикации портов, отдельные пустые
+PostgreSQL и Valkey. Не подключать рабочие тома, inventory, воркеры или SMTP.
+Для прав отчёта нужны FLEET_ENABLED и два независимых случайных токена
+при выключенных CLIENT_VPN_ENABLED, MANAGED_VPN_ENABLED и FLEET_SHARED_NODES.
+Прокси передаёт только полномочия мониторинга и производный токен импорта.
+Для веб-запросов проверять точный Origin локального стенда до замены на тестовый.
+Запретить сторонние счётчики политикой CSP. Использовать только синтетические события.
+
+Через SSH перенаправлять на 127.0.0.1 порты 18761 (сайт и /dashboard/marketing)
+и 18762 (HTTPS для Android). Специальная сборка assembleDebug с
+-PapiBaseUrl=https://api.test.prettylisavpn.com и -PmarketingLabResources=<каталог>
+требует только открытый сертификат raw/lab_cert.pem для 127.0.0.1.
+Пакет com.prettylisavpn.android.lab живёт отдельно от обычного debug и release.
+Для подключённого устройства использовать adb reverse tcp:18761 tcp:18761
+и adb reverse tcp:18762 tcp:18762. Установка системного CA не нужна.
+После замены TLS-сертификата пересобрать APK. Не публиковать его в обычном каталоге.
 
 ## Проверки и передача
 

@@ -220,7 +220,7 @@ async def imports(body: Import, request: Request) -> dict[str, Any]:
         else:
             if not body.start or not body.end:
                 raise ValueError
-            async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
+            async with ads.google_client() as client:
                 rows = await ads.google(client, body.start, body.end)
         key = ads.fingerprint(rows)
         saved = False

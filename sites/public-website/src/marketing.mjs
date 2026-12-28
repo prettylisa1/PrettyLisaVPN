@@ -46,7 +46,8 @@ async function post(path, body) {
 }
 
 export async function start() {
-  if (location.hostname !== "test.prettylisavpn.com") return;
+  const lab = location.origin === "http://127.0.0.1:18761";
+  if (!lab && location.hostname !== "test.prettylisavpn.com") return;
   const params = new URLSearchParams(location.search);
   const storage = "plv-attribution-v1";
   let history = JSON.parse(localStorage.getItem(storage) || "[]")
@@ -141,7 +142,9 @@ export async function start() {
     link.href =
       "intent://test.prettylisavpn.com/open-android/?claim=" +
       code +
-      "#Intent;scheme=https;package=com.prettylisavpn.android.dev;end";
+      "#Intent;scheme=https;package=com.prettylisavpn.android." +
+      (lab ? "lab" : "dev") +
+      ";end";
     apk.after(link);
     setTimeout(() => link.remove(), 30 * 60 * 1000);
   }

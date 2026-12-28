@@ -6,12 +6,15 @@ import io
 import json
 import os
 import re
+import time
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 import httpx
+import jwt
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -84,10 +87,49 @@ async def save(session: AsyncSession, rows: list[Cost], channel: str, expected: 
 
 
 def configured() -> bool:
+    if not os.getenv("GOOGLE_ADS_CUSTOMER_ID"):
+        return False
+    if os.getenv("GOOGLE_ADS_SERVICE_EMAIL"):
+        return bool(os.getenv("GOOGLE_ADS_PRIVATE_KEY_FILE"))
     return all(
-        os.getenv("GOOGLE_ADS_" + key)
-        for key in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN", "DEVELOPER_TOKEN", "CUSTOMER_ID")
+        os.getenv("GOOGLE_ADS_" + key) for key in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
     )
+
+
+def google_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=20, trust_env=False, proxy=os.getenv("GOOGLE_ADS_PROXY") or None
+    )
+
+
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def grant() -> dict[str, str]:
+    email = os.getenv("GOOGLE_ADS_SERVICE_EMAIL")
+    if not email:
+        return {
+            "grant_type": "refresh_token",
+            "client_id": os.environ["GOOGLE_ADS_CLIENT_ID"],
+            "client_secret": os.environ["GOOGLE_ADS_CLIENT_SECRET"],
+            "refresh_token": os.environ["GOOGLE_ADS_REFRESH_TOKEN"],
+        }
+    now = int(time.time())
+    try:
+        assertion = jwt.encode(
+            {
+                "iss": email,
+                "scope": "https://www.googleapis.com/auth/adwords",
+                "aud": TOKEN_URL,
+                "iat": now,
+                "exp": now + 1200,
+            },
+            Path(os.environ["GOOGLE_ADS_PRIVATE_KEY_FILE"]).read_bytes(),
+            algorithm="RS256",
+        )
+    except (OSError, jwt.PyJWTError, NotImplementedError, ValueError) as exc:
+        raise ValueError("service account unavailable") from exc
+    return {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion}
 
 
 async def google(client: httpx.AsyncClient, start: date, end: date) -> list[Cost]:
@@ -101,19 +143,10 @@ async def google(client: httpx.AsyncClient, start: date, end: date) -> list[Cost
     manager = os.getenv("GOOGLE_ADS_LOGIN_CUSTOMER_ID", "").replace("-", "")
     if not re.fullmatch(r"\d{10}", account) or (manager and not re.fullmatch(r"\d{10}", manager)):
         raise ValueError("account")
-    auth = await client.post(
-        "https://oauth2.googleapis.com/token",
-        data={
-            "grant_type": "refresh_token",
-            "client_id": setting("CLIENT_ID"),
-            "client_secret": setting("CLIENT_SECRET"),
-            "refresh_token": setting("REFRESH_TOKEN"),
-        },
-    )
+    auth = await client.post(TOKEN_URL, data=grant())
     auth.raise_for_status()
     headers = {
         "Authorization": "Bearer " + auth.json()["access_token"],
-        "developer-token": setting("DEVELOPER_TOKEN"),
     }
     if manager:
         headers["login-customer-id"] = manager
