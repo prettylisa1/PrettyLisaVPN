@@ -131,9 +131,7 @@ class Incident:
                 self.failures[-1] = (self.failures[-1][0], now)
             else:
                 self.failures.append((self.last, now))
-        self.failures = [
-            (max(a, now - WINDOW), b) for a, b in self.failures if b > now - WINDOW
-        ]
+        self.failures = [(max(a, now - WINDOW), b) for a, b in self.failures if b > now - WINDOW]
         self.last = now
         if ok:
             self.since = None
@@ -328,10 +326,16 @@ def tick(node: str, peer: str, sock: socket.socket, state: Incident) -> float:
             and 0 <= time.time() - guard["observed_at"] <= 5
         )
         sock.send(
-            json.dumps(dict(
-                epoch=epoch, image=image, at=wall, duration=age if eligible else 0,
-                window_end=math.floor(wall), window=f"{mask if eligible else 0:023x}",
-            )).encode()
+            json.dumps(
+                dict(
+                    epoch=epoch,
+                    image=image,
+                    at=wall,
+                    duration=age if eligible else 0,
+                    window_end=math.floor(wall),
+                    window=f"{mask if eligible else 0:023x}",
+                )
+            ).encode()
         )
     else:
         vote = witness(sock, epoch, image)
@@ -351,8 +355,7 @@ def tick(node: str, peer: str, sock: socket.socket, state: Incident) -> float:
             started = time.monotonic()
             # A rolling-triggered restart must have time to recover before transfer.
             rolling_recovery = (
-                state.rolling_restart_at is not None
-                and started - state.rolling_restart_at >= 15
+                state.rolling_restart_at is not None and started - state.rolling_restart_at >= 15
             )
             transfer_due = min(age, remote) >= 60 or (rolling >= 60 and rolling_recovery)
             safe = transfer_due and state.restarted and standby_safe(node, peer, timeline)
@@ -368,7 +371,12 @@ def tick(node: str, peer: str, sock: socket.socket, state: Incident) -> float:
                     restart_backend()
                     state.rolling_restart_at = time.monotonic()
                 elif action == "switchover":
-                    log("request_switchover", seconds=int(duration), rolling_seconds=rolling, candidate=peer)
+                    log(
+                        "request_switchover",
+                        seconds=int(duration),
+                        rolling_seconds=rolling,
+                        candidate=peer,
+                    )
                     log("patroni_response", status=switchover(node, peer))
                 elif duration >= 60 and not safe:
                     log(
@@ -377,8 +385,11 @@ def tick(node: str, peer: str, sock: socket.socket, state: Incident) -> float:
                     )
         if age >= 15 or rolling >= 15:
             log(
-                "api_unavailable", seconds=int(age), peer_seconds=int(remote),
-                rolling_seconds=rolling, armed=state.armed,
+                "api_unavailable",
+                seconds=int(age),
+                peer_seconds=int(remote),
+                rolling_seconds=rolling,
+                armed=state.armed,
             )
     return 1 if age >= 15 else 3
 

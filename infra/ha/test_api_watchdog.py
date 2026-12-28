@@ -3,9 +3,7 @@ import socket
 import tempfile
 import time
 import unittest
-from datetime import datetime, timezone
-
-UTC = timezone.utc
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -98,7 +96,7 @@ class WatchdogTests(unittest.TestCase):
         for t in range(31):
             other.observe(EPOCH, True, t)
         for t in range(31, 111):
-            failed = (31 <= t <= 54 or 59 <= t <= 82 or 87 <= t <= 110)
+            failed = 31 <= t <= 54 or 59 <= t <= 82 or 87 <= t <= 110
             self.state.observe(EPOCH, not failed, t)
             other.observe(EPOCH, not failed, t)
         local = self.state.failure_mask(110, base + 110)
@@ -126,8 +124,10 @@ class WatchdogTests(unittest.TestCase):
                 state.observe(EPOCH, False, t)
             self.assertGreater(state.failure_mask(55, 1055), 0)
             state.bind_window(
-                "new" if reason == "image" else "old", 55,
-                1057 if reason == "clock" else 1055, reason != "pause",
+                "new" if reason == "image" else "old",
+                55,
+                1057 if reason == "clock" else 1055,
+                reason != "pause",
             )
             self.assertEqual(state.failure_mask(55, 1055), 0)
             self.assertFalse(state.armed)
@@ -137,18 +137,26 @@ class WatchdogTests(unittest.TestCase):
     def test_rolling_witness_protocol_fresh_and_bounded(self):
         sock = Mock()
         now = 1_800_000_100
+
         def read(payload):
             sock.recv.side_effect = [json.dumps(payload).encode(), BlockingIOError()]
             with patch.object(w.time, "time", return_value=now):
                 return w.witness(sock, EPOCH, "digest")
-        payload = dict(epoch=list(EPOCH), image="digest", at=now, duration=4,
-                       window_end=now, window=f"{w.WINDOW_MASK:023x}")
+
+        payload = dict(
+            epoch=list(EPOCH),
+            image="digest",
+            at=now,
+            duration=4,
+            window_end=now,
+            window=f"{w.WINDOW_MASK:023x}",
+        )
         self.assertEqual(read(payload), w.PeerVote(4, now, w.WINDOW_MASK))
         self.assertEqual(read(dict(payload, at=now - 5, window_end=now - 5)).mask, 0)
         self.assertEqual(read(dict(payload, image="wrong")), w.PeerVote())
         self.assertEqual(read(dict(payload, epoch=[ACTIVE, 12])), w.PeerVote())
         self.assertEqual(read(dict(payload, window="f" * 23)).mask, 0)
-        self.assertEqual(read(dict(payload, window_end=now-1)).mask, 0)
+        self.assertEqual(read(dict(payload, window_end=now - 1)).mask, 0)
         self.assertEqual(read(dict(payload, duration=-1)), w.PeerVote())
         self.assertEqual(read(dict(payload, window=None)).mask, 0)
         legacy = {k: v for k, v in payload.items() if not k.startswith("window")}
@@ -168,21 +176,28 @@ class WatchdogTests(unittest.TestCase):
                 clock = Mock()
                 base = 1_800_000_000
                 with patch.multiple(
-                    w, ROOT=root, leader=Mock(return_value=EPOCH),
-                    ready=Mock(), image_id=Mock(return_value="digest"),
-                    owner=Mock(return_value=True), log=Mock(), witness=Mock(),
-                    standby_safe=Mock(return_value=safe), restart_backend=Mock(),
-                    switchover=Mock(return_value=200), time=clock,
+                    w,
+                    ROOT=root,
+                    leader=Mock(return_value=EPOCH),
+                    ready=Mock(),
+                    image_id=Mock(return_value="digest"),
+                    owner=Mock(return_value=True),
+                    log=Mock(),
+                    witness=Mock(),
+                    standby_safe=Mock(return_value=safe),
+                    restart_backend=Mock(),
+                    switchover=Mock(return_value=200),
+                    time=clock,
                 ):
                     restarted_at = None
                     for t in range(31, 111):
-                        failed = (31 <= t <= 54 or 59 <= t <= 82 or 87 <= t <= 110)
+                        failed = 31 <= t <= 54 or 59 <= t <= 82 or 87 <= t <= 110
                         clock.monotonic.return_value = t
                         clock.time.return_value = base + t
                         w.ready.return_value = not failed
                         peer_age = peer_state.observe(EPOCH, not failed, t)
-                        mask = peer_state.failure_mask(t, base+t)
-                        w.witness.return_value = w.PeerVote(peer_age, base+t, mask)
+                        mask = peer_state.failure_mask(t, base + t)
+                        w.witness.return_value = w.PeerVote(peer_age, base + t, mask)
                         w.tick(ACTIVE, PEER, Mock(), active_state)
                         if w.restart_backend.called and restarted_at is None:
                             restarted_at = t
@@ -198,9 +213,9 @@ class WatchdogTests(unittest.TestCase):
             root = Path(tmp)
             (root / "app").mkdir()
             (root / "app/ARMED").touch()
-            (root / "guard-status.json").write_text(json.dumps(
-                {"state": "STANDBY", "observed_at": 1080}
-            ))
+            (root / "guard-status.json").write_text(
+                json.dumps({"state": "STANDBY", "observed_at": 1080})
+            )
             peer_state = w.Incident()
             for t in range(31):
                 peer_state.observe(EPOCH, True, t)
@@ -211,9 +226,13 @@ class WatchdogTests(unittest.TestCase):
             clock.time.return_value = 1080
             sock = Mock()
             with patch.multiple(
-                w, ROOT=root, leader=Mock(return_value=EPOCH),
-                ready=Mock(return_value=False), image_id=Mock(return_value="digest"),
-                prepared=Mock(return_value=False), time=clock,
+                w,
+                ROOT=root,
+                leader=Mock(return_value=EPOCH),
+                ready=Mock(return_value=False),
+                image_id=Mock(return_value="digest"),
+                prepared=Mock(return_value=False),
+                time=clock,
             ):
                 w.tick(PEER, ACTIVE, sock, peer_state)
                 blocked = json.loads(sock.send.call_args.args[0])
