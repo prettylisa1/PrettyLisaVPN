@@ -370,11 +370,13 @@ def export_signed(
             [
                 "gh",
                 "api",
-                f"repos/romankenig/PrettyLisaVPN/actions/runs/{run}/attempts/{attempt}",
+                f"repos/prettylisa1/PrettyLisaVPN/actions/runs/{run}/attempts/{attempt}",
             ],
             text=True,
         )
     )
+    if not television and ci.get("path", "").split("@", 1)[0] != ".github/workflows/verify-android.yml":
+        raise ValueError("successful_original_main_build_required")
     if any(
         ci.get(k) != v
         for k, v in {

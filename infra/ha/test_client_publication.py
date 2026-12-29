@@ -313,6 +313,7 @@ class SignedReleaseTests(unittest.TestCase):
         }
         (self.root / "release-identity.json").write_text(json.dumps(self.info))
         self.ci = {
+            "path": ".github/workflows/verify-android.yml",
             "head_sha": "a" * 40,
             "event": "push",
             "head_branch": "main",
@@ -327,6 +328,7 @@ class SignedReleaseTests(unittest.TestCase):
     def test_pr_failed_and_wrong_attempt_cannot_be_signed_publications(self):
         for change in (
             {"event": "pull_request"},
+            {"path": ".github/workflows/verify-website.yml"},
             {"conclusion": "failure"},
             {"run_attempt": 2},
             {"head_sha": "b" * 40},
