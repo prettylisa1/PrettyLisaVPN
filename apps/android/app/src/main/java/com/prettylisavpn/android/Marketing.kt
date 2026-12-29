@@ -28,12 +28,14 @@ internal object Marketing {
         OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .callTimeout(6, TimeUnit.SECONDS).build()
     }
-    private val enabled get() = BuildConfig.DEBUG && !BuildConfig.TELEVISION &&
+    internal val enabled get() = !BuildConfig.TELEVISION && (
+        BuildConfig.MARKETING_RELEASE || BuildConfig.DEBUG &&
         (BuildConfig.API_BASE_URL == "https://api.test.prettylisavpn.com" ||
-            BuildConfig.API_BASE_URL == "https://127.0.0.1:18762")
+            BuildConfig.API_BASE_URL == "https://127.0.0.1:18762"))
 
-    internal fun claim(url: String?): String? {
-        val prefix = "https://test.prettylisavpn.com/open-android/?claim="
+    internal fun claim(url: String?, production: Boolean = false): String? {
+        val host = if (production) "prettylisavpn.com" else "test.prettylisavpn.com"
+        val prefix = "https://$host/open-android/?claim="
         if (url == null || !url.startsWith(prefix) || url.length != prefix.length + 36) return null
         val value = url.removePrefix(prefix)
         return runCatching { UUID.fromString(value).toString() }.getOrNull()?.takeIf { it == value }
@@ -41,15 +43,28 @@ internal object Marketing {
 
     fun open(context: Context, intent: Intent?) {
         if (!enabled) return
-        send(context, null, claim(intent?.dataString))
+        send(context, null, claim(intent?.dataString, BuildConfig.MARKETING_RELEASE))
+    }
+
+    internal fun copiedClaim(text: String): String? {
+        if (!text.startsWith("plv-install:") || text.length != 48) return null
+        return claim("https://test.prettylisavpn.com/open-android/?claim=" + text.substring(12))
+    }
+
+    internal fun paste(context: Context, result: (Boolean) -> Unit) {
+        if (!enabled) return
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        val code = runCatching { copiedClaim(clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()) }.getOrNull()
+        if (code == null) result(false) else send(context.applicationContext, null, code, result)
     }
 
     fun session(context: Context, token: String) {
         if (enabled) send(context, token, null)
     }
 
-    private fun send(context: Context, token: String?, code: String?) {
+    private fun send(context: Context, token: String?, code: String?, result: ((Boolean) -> Unit)? = null) {
         scope.launch {
+            var linked = false
             runCatching {
                 val prefs = context.getSharedPreferences("acquisition", Context.MODE_PRIVATE)
                 gate.withLock {
@@ -80,7 +95,13 @@ internal object Marketing {
                             .post(payload.toString().toRequestBody("application/json".toMediaType()))
                         if (token != null) request.header("Authorization", "Bearer $token")
                         val success = runCatching {
-                            http.newCall(request.build()).execute().use { it.isSuccessful }
+                            http.newCall(request.build()).execute().use { response ->
+                                if (response.isSuccessful && pending != null) {
+                                    linked = com.google.gson.JsonParser.parseString(response.body?.string().orEmpty())
+                                        .asJsonObject.get("attributed")?.asBoolean == true
+                                }
+                                response.isSuccessful
+                            }
                         }.getOrDefault(false)
                         if (success) prefs.edit {
                             putBoolean("sent", true)
@@ -88,9 +109,10 @@ internal object Marketing {
                         }
                         success
                     }
-                    if (done) return@launch
+                    if (done) return@runCatching
                 }
             }
+            if (result != null) kotlinx.coroutines.withContext(Dispatchers.Main) { result(linked) }
         }
     }
 }

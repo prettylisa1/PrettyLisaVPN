@@ -507,6 +507,7 @@ export default function Marketing() {
   const [tab, pick] = useState(0),
     [dates, setDates] = useState(period(7)),
     [q, set] = useState<Record<string, string>>({
+      sandbox: "false",
       currency: "USD",
       model: "first",
       window: "30",
@@ -564,11 +565,19 @@ export default function Marketing() {
         <a href="/dashboard/">
           <img src="/dashboard/logo.svg" width="236" alt="PrettyLisaVPN" />
         </a>
-        Тестовый контур
+        {data?.[0].lab ? "Тестовый контур" : "PrettyLisaVPN"}
       </header>
       <main className="workspace marketing">
         <ReportNavigation current="marketing" />
         <h1>Маркетинг</h1>
+        {(data?.[0].lab || q.sandbox === "true") && (
+          <label>
+            <input type="checkbox" checked={q.sandbox === "true"}
+              onChange={(e) => set({ ...q, sandbox: String(e.target.checked), currency: e.target.checked ? "RUB" : "USD" })} />
+            Тестовые платежи · без списаний
+          </label>
+        )}
+        {q.sandbox === "true" && <p role="status">Sandbox · только тестовые оплаты подписок. Реальная выручка и расходы на рекламу исключены.</p>}
         <p>
           GMT+3 · {q.currency} · Сравнение с предыдущим равным периодом.
           Сегодняшние данные неполные.

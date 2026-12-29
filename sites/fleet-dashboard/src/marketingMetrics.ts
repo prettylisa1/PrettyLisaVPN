@@ -18,6 +18,8 @@ export type Group = {
   ltv: Record<string, [number, number]>;
 };
 export type Report = {
+  lab?: boolean;
+  sandbox?: boolean;
   groups: Group[];
   latest: string | null;
   configured: boolean;

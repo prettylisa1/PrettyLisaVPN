@@ -18,6 +18,7 @@ type Row = dict[str, Any]
 class Filters(BaseModel):
     start: date
     end: date
+    sandbox: bool = False
     model: Literal["first", "last"] = "first"
     window: Literal["7", "30", "60", "90"] = "30"
     currency: Literal["USD", "RUB"] = "USD"
@@ -75,6 +76,14 @@ def facts(data: dict[str, list[Row]], f: Filters) -> list[Row]:
         for x in items
         if not x["demo"] and x["installation"]
     }
+    # A guest and a registered account may share an installation. Never
+    # merge two registered accounts, even when a guest used both devices.
+    aliases: dict[Any, set[Any]] = defaultdict(set)
+    for uid, items in links.items():
+        for item in items:
+            if item["demo"] and item["installation"] in by_install:
+                aliases[uid].add(by_install[item["installation"]])
+    people = {uid: next(iter(ids)) for uid, ids in aliases.items() if len(ids) == 1}
     for i in data["installs"]:
         user = by_install.get(i["id"])
         web = [touches[x["touch"]] for x in links.get(user, []) if x["touch"] in touches]
@@ -108,7 +117,15 @@ def facts(data: dict[str, list[Row]], f: Filters) -> list[Row]:
             info = {**max(installed, key=lambda x: x["installed"], default={}), **e}
             if not installed:
                 info["platform"] = "unknown"
-            add(e["event"], at, t, info, uid, amount=e.get("amount", 0), currency=e.get("currency"))
+            add(
+                e["event"],
+                at,
+                t,
+                info,
+                people.get(uid, uid),
+                amount=e.get("amount", 0),
+                currency=e.get("currency"),
+            )
             if group == "gifts":
                 for key, action in (("delivered_at", "delivered"), ("redeemed_at", "redeemed")):
                     if e[key]:
@@ -189,6 +206,7 @@ def aggregate(rows: list[Row], costs: list[Row], f: Filters, today: date) -> Row
             active[r["subject"]].add(r["date"])
         if r["event"] in ("purchase", "renewal"):
             paid[r["subject"]].append(r)
+    cohorts: set[tuple[str, str, Any]] = set()
     for r in rows:
         d = r["date"]
         if not f.start <= d <= f.end or not match(r):
@@ -218,7 +236,10 @@ def aggregate(rows: list[Row], costs: list[Row], f: Filters, today: date) -> Row
             if r["eligible"] and event in ("connected", "purchase", "gift"):
                 b["eligible"] += 1
             if event in ("registration", "demo"):
-                for n in (1, 3, 7, 14, 30):
+                member = (b["kind"], b["key"], subject)
+                first_seen = member not in cohorts
+                cohorts.add(member)
+                for n in (1, 3, 7, 14, 30) if first_seen else ():
                     if d + timedelta(days=n) >= today:
                         continue
                     cohort = b["retention"].setdefault(str(n), [0, 0])
@@ -272,13 +293,17 @@ async def report(db: AsyncSession, f: Filters, origin: str) -> Row:
     today = datetime.now(MOSCOW).date()
     start = datetime.combine(f.start, time.min, MOSCOW)
     stop = min(datetime.now(MOSCOW), datetime.combine(f.end + timedelta(days=90), time.min, MOSCOW))
-    data = await evidence.fetch(db, start, stop, start - timedelta(days=int(f.window)), origin)
+    data = await evidence.fetch(
+        db, start, stop, start - timedelta(days=int(f.window)), origin, sandbox=f.sandbox
+    )
     costs = await db.execute(
         text("""SELECT c.*,n.name FROM marketing_costs c
  JOIN marketing_campaigns n USING(source,campaign) WHERE day BETWEEN :start AND :end"""),
         dict(start=f.start, end=f.end + timedelta(days=90)),
     )
-    result = aggregate(facts(data, f), [dict(v) for v in costs.mappings()], f, today)
+    result = aggregate(
+        facts(data, f), [] if f.sandbox else [dict(v) for v in costs.mappings()], f, today
+    )
     result["latest"] = await db.scalar(text("SELECT max(created_at) FROM marketing_imports"))
     result["configured"] = ads.configured()
     return result

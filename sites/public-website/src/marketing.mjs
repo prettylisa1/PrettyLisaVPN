@@ -1,4 +1,4 @@
-// Test-only. Never persist the landing URL or read auth, payment or gift parameters.
+// Enabled explicitly by the production API. Never persist the landing URL or read auth, payment or gift parameters.
 const label = /^[a-zA-Z0-9_-]{1,80}$/;
 export function tags(params, consent, referrer = "") {
   const read = (key) =>
@@ -45,9 +45,27 @@ async function post(path, body) {
   return res.json();
 }
 
+export function androidLink(code, origin) {
+  const lab = origin === "http://127.0.0.1:18761";
+  const live = origin === "https://prettylisavpn.com";
+  if (!lab && !live && origin !== "https://test.prettylisavpn.com") return null;
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(code)) return null;
+  const host = live ? "prettylisavpn.com" : "test.prettylisavpn.com";
+  const suffix = lab ? ".lab" : live ? "" : ".dev";
+  return `intent://${host}/open-android/?claim=${code}#Intent;scheme=https;package=com.prettylisavpn.android${suffix};end`;
+}
+
 export async function start() {
   const lab = location.origin === "http://127.0.0.1:18761";
-  if (!lab && location.hostname !== "test.prettylisavpn.com") return;
+  const production = location.origin === "https://prettylisavpn.com";
+  if (!lab && !production && location.hostname !== "test.prettylisavpn.com") return;
+  if (production) {
+    const status = await fetch("/api/web/billing/marketing/status", {
+      credentials: "omit", redirect: "error", cache: "no-store",
+      referrerPolicy: "no-referrer", signal: AbortSignal.timeout(3000),
+    });
+    if (!status.ok || (await status.json()).enabled !== true) return;
+  }
   const params = new URLSearchParams(location.search);
   const storage = "plv-attribution-v1";
   let history = JSON.parse(localStorage.getItem(storage) || "[]")
@@ -126,6 +144,7 @@ export async function start() {
   async function offerOpen() {
     if (!apk) return;
     document.getElementById("open-installed")?.remove();
+    document.getElementById("copy-install-code")?.remove();
     const { code } = await post("claim", { id });
     if (!/^[0-9a-f-]{36}$/.test(code)) return;
     const link = document.createElement("a");
@@ -139,15 +158,27 @@ export async function start() {
         fr: "Ouvrir l’application installée",
         zh: "打开已安装的应用",
       }[lang] || "Open installed app";
-    link.href =
-      "intent://test.prettylisavpn.com/open-android/?claim=" +
-      code +
-      "#Intent;scheme=https;package=com.prettylisavpn.android." +
-      (lab ? "lab" : "dev") +
-      ";end";
+    const url = androidLink(code, location.origin);
+    if (!url) return;
+    link.href = url;
     apk.after(link);
-    setTimeout(() => link.remove(), 30 * 60 * 1000);
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.id = "copy-install-code";
+    copy.className = "text-link";
+    copy.textContent = lang === "ru" ? "Скопировать код установки на 30 минут" : "Copy installation code (30 min)";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText("plv-install:" + code);
+        copy.textContent = lang === "ru" ? "В приложении выберите «Вставить код установки»" : "Choose Paste installation code in the app";
+      } catch {
+        copy.textContent = lang === "ru" ? "Откройте приложение по ссылке выше" : "Use the open link above";
+      }
+    };
+    link.after(copy);
+    setTimeout(() => { link.remove(); copy.remove(); }, 30 * 60 * 1000);
   }
+  if (apk && sessionStorage.getItem("plv-apk") === id) void offerOpen().catch(() => {});
   document.addEventListener(
     "click",
     (e) => {
@@ -168,7 +199,10 @@ export async function start() {
         ?.textContent.trim()
         .match(/\d+\.\d+\.\d+/)?.[0];
       void track("download", platform, version);
-      if (platform === "android") void offerOpen().catch(() => {});
+      if (platform === "android") {
+        sessionStorage.setItem("plv-apk", id);
+        void offerOpen().catch(() => {});
+      }
     },
     true,
   );

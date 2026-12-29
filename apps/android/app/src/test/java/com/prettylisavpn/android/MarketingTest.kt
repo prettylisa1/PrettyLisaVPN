@@ -13,5 +13,11 @@ class MarketingTest {
         assertNull(Marketing.claim(url + "&extra"))
         assertNull(Marketing.claim(url.replace("https:", "http:")))
         assertNull(Marketing.claim(null))
+        assertEquals(code, Marketing.claim(url.replace("test.", ""), true))
+        assertNull(Marketing.claim(url, true))
+        assertEquals(code, Marketing.copiedClaim("plv-install:$code"))
+        assertNull(Marketing.copiedClaim(code))
+        assertNull(Marketing.copiedClaim("plv-install:$code?secret"))
+        assertNull(Marketing.copiedClaim("plv-install:" + "x".repeat(36)))
     }
 }

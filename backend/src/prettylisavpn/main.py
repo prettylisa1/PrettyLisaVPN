@@ -219,6 +219,9 @@ def create_app(
                 activity_sink = DatabaseActivitySink(cast(Postgres, pg))
                 app.state.app_versions = AppVersionAnalytics(cast(Postgres, pg))
                 app.state.marketing_db = pg
+                app.state.marketing_checkout = isolated_marketing and isinstance(
+                    active_billing_provider, SandboxBillingProvider
+                )
                 app.state.fleet_settings = config
                 app.state.fleet = fleet or FleetService(cast(Postgres, pg), config)
                 app.state.valkey = cache
@@ -304,7 +307,11 @@ def create_app(
                         cast(Postgres, pg),
                         cast(OtpVerifier, app.state.otp_service),
                         RedisWebTokens(cache.client),
-                        config.public_website_origin,
+                        "http://127.0.0.1:18761"
+                        if isolated_marketing
+                        and config.marketing_lab_portal
+                        and isinstance(active_billing_provider, SandboxBillingProvider)
+                        else config.public_website_origin,
                     )
                     if isinstance(cache, Valkey)
                     else None
@@ -438,12 +445,22 @@ def create_app(
     app.include_router(platega_router)
     app.include_router(fleet_router)
     app.include_router(analytics_router)
-    marketing_enabled = (
+    isolated_marketing = (
         config.marketing_isolated
+        and not config.marketing_production
         and not config.shared_control_plane
         and config.environment in ("development", "test")
         and config.public_website_origin == "https://test.prettylisavpn.com"
     )
+    production_marketing = (
+        config.marketing_production
+        and not config.marketing_isolated
+        and config.environment == "production"
+        and config.public_website_origin == "https://prettylisavpn.com"
+        and config.billing_provider != "sandbox"
+    )
+    marketing_enabled = isolated_marketing or production_marketing
+    app.state.marketing_lab = isolated_marketing
     if marketing_enabled:
         app.include_router(marketing_router)
     app.include_router(traffic_router)

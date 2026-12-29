@@ -1,4 +1,4 @@
-"""Server evidence for an explicitly isolated Test database."""
+"""Server evidence with separate sandbox and commercial payment histories."""
 
 from datetime import datetime
 from typing import Any
@@ -12,14 +12,17 @@ WITH paid AS (
  SELECT b.user_id,b.completed_at AS at,b.id,(b.quote->>'amount_minor')::bigint AS amount,
  b.command->>'currency' AS currency
  FROM billing_operations b
- WHERE b.status='SUCCEEDED' AND b.provider_name IN ('cardlink','platega','platega_one_time')
+ WHERE b.status='SUCCEEDED' AND (
+ (:sandbox AND b.provider_name='development-sandbox-v1')
+ OR (NOT :sandbox AND b.provider_name IN ('cardlink','platega','platega_one_time')))
  AND b.command->>'action' IN ('SUBSCRIBE','RENEW')
  AND (b.quote->>'amount_minor')::bigint>0 AND b.completed_at IS NOT NULL
  UNION ALL
  SELECT a.user_id,c.applied_at,c.id,c.amount_minor,c.currency
  FROM billing_platega_charges c JOIN billing_platega_agreements a ON c.agreement_id=a.operation_id
  JOIN billing_operations b ON b.id=a.operation_id
- WHERE b.provider_name='platega' AND c.applied_at IS NOT NULL AND c.id<>a.first_payment_id
+ WHERE NOT :sandbox AND b.provider_name='platega' AND c.applied_at IS NOT NULL
+ AND c.id<>a.first_payment_id
 ), ranked AS (
  SELECT *,row_number() OVER(PARTITION BY user_id ORDER BY at,id) AS n FROM paid
 )
@@ -53,7 +56,13 @@ SELECT o.buyer AS user_id,o.paid_at AS at,o.amount_minor AS amount,'RUB' AS curr
 
 
 async def fetch(
-    db: AsyncSession, start: datetime, stop: datetime, since: datetime, origin: str
+    db: AsyncSession,
+    start: datetime,
+    stop: datetime,
+    since: datetime,
+    origin: str,
+    *,
+    sandbox: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
     queries = {
         "touches": "SELECT id,created_at,source,campaign,lang,country,"
@@ -70,12 +79,12 @@ async def fetch(
  WHERE u.created_at>=:start AND u.created_at<:stop""",
         "vpn": VPN,
         "payments": PAYMENTS,
-        "gifts": GIFTS,
+        "gifts": "SELECT 1 WHERE FALSE" if sandbox else GIFTS,
     }
     result = {}
     for key, sql in queries.items():
         records = await db.execute(
-            text(sql), dict(start=start, stop=stop, since=since, origin=origin)
+            text(sql), dict(start=start, stop=stop, since=since, origin=origin, sandbox=sandbox)
         )
         result[key] = [dict(row) for row in records.mappings()]
     return result

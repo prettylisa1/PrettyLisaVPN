@@ -15,8 +15,10 @@ class Settings(BaseSettings):
     )
 
     marketing_isolated: bool = False
+    marketing_production: bool = False
+    marketing_lab_portal: bool = False
     application_name: str = Field(default="PrettyLisaVPN", min_length=1)
-    application_version: str = Field(default="1.12.0", min_length=1)
+    application_version: str = Field(default="1.12.1", min_length=1)
     demo_enabled: bool = False
     demo_identity_migration_enabled: bool = False
     demo_identity_secret: SecretStr | None = Field(default=None, min_length=32)

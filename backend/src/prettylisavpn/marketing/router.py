@@ -1,4 +1,4 @@
-"""Test-only collection and private reports."""
+"""Opt-in collection and private reports."""
 
 import csv
 import hashlib
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from prettylisavpn.account_messages.campaign_router import CampaignRoute, operator
 from prettylisavpn.auth.router import bearer_token
+from prettylisavpn.billing.operations_domain import BillingCommand, BillingOperation
 from prettylisavpn.billing.router import BillingRoute
 from prettylisavpn.billing.web_routes import WebRoute, identity
 from prettylisavpn.marketing import ads
@@ -104,6 +105,26 @@ async def bind(
     )
 
 
+@web.post("/sandbox")
+async def sandbox_checkout(
+    command: BillingCommand, request: Request, user_id: Annotated[UUID, Depends(identity)]
+) -> BillingOperation:
+    if not getattr(request.app.state, "marketing_checkout", False) or command.action not in (
+        "SUBSCRIBE",
+        "RENEW",
+    ):
+        raise HTTPException(403, "sandbox_unavailable")
+    operation: BillingOperation = await request.app.state.billing_operations.start_for_account(
+        user_id, command
+    )
+    return operation
+
+
+@web.get("/status")
+async def status() -> dict[str, bool]:
+    return {"enabled": True}
+
+
 @web.post("/visit")
 async def visit(body: Visit, request: Request) -> dict[str, bool]:
     click = None
@@ -187,6 +208,7 @@ async def installation(
   WHERE id=:id FOR UPDATE"""),
             dict(id=body.id),
         )
+        touch = None
         if body.claim and not current:
             touch = await db.scalar(
                 text("""UPDATE marketing_touches SET claimed=:id,
@@ -201,7 +223,7 @@ async def installation(
                 )
         if actor:
             await bind(db, actor.user_id, installation=body.id, demo=actor.is_demo)
-    return {"ok": True}
+    return {"ok": True, "attributed": bool(current or (body.claim and touch))}
 
 
 class Import(BaseModel):
@@ -236,9 +258,13 @@ async def imports(body: Import, request: Request) -> dict[str, Any]:
 
 @admin.get("/overview", dependencies=[Depends(reader)])
 async def overview(request: Request, filters: Annotated[Filters, Depends()]) -> dict[str, Any]:
+    lab = getattr(request.app.state, "marketing_lab", False)
+    if filters.sandbox and not lab:
+        raise HTTPException(403, "sandbox_unavailable")
     async with request.app.state.marketing_db.session() as db, db.begin():
         await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
-        return await report(db, filters, request.app.state.public_website_origin)
+        result = await report(db, filters, request.app.state.public_website_origin)
+        return dict(result, lab=lab, sandbox=filters.sandbox)
 
 
 router.include_router(web)
