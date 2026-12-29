@@ -2,7 +2,13 @@ name: Verify Android phone
 'on':
   workflow_dispatch:
   push:
-    branches: [codex/marketing-route-candidate, codex/marketing-test-checks]
+    branches: [codex/marketing-route-candidate, codex/marketing-test-checks, main, develop]
+    paths:
+      - 'apps/android/**'
+      - 'engines/managed/**'
+      - 'infra/ha/client_publication.py'
+      - 'infra/ha/test_client_publication.py'
+      - '.github/workflows/verify-android.yml'
 
 permissions:
   contents: read
@@ -72,6 +78,9 @@ jobs:
           path: ${{ runner.temp }}/android-engine-source.tar.gz
           if-no-files-found: error
           retention-days: 14
+      - name: Check phone artifact provenance without signing
+        working-directory: infra/ha
+        run: python3 -m unittest test_client_publication.SignedReleaseTests.test_pr_failed_and_wrong_attempt_cannot_be_signed_publications
       - name: Check language catalogs
         run: |
           python3 scripts/check-localization.py

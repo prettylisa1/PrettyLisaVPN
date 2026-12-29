@@ -2,7 +2,13 @@ name: Verify Backend
 'on':
   workflow_dispatch:
   push:
-    branches: [codex/marketing-route-candidate, codex/marketing-test-checks]
+    branches: [codex/marketing-route-candidate, codex/marketing-test-checks, main, develop]
+    paths:
+      - 'backend/**'
+      - 'infra/deployment/**'
+      - 'assets/domain-catalog/**'
+      - 'sites/fleet-dashboard/dashboard.caddy.template'
+      - '.github/workflows/verify-backend.yml'
 
 permissions:
   contents: read

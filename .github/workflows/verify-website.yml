@@ -2,7 +2,12 @@ name: Verify Public website preview
 'on':
   workflow_dispatch:
   push:
-    branches: [codex/marketing-route-candidate, codex/marketing-test-checks]
+    branches: [codex/marketing-route-candidate, codex/marketing-test-checks, main, develop]
+    paths:
+      - 'sites/public-website/**'
+      - 'infra/ha/website_publication.py'
+      - 'infra/deployment/Caddyfile'
+      - '.github/workflows/verify-website.yml'
 
 permissions:
   contents: read
