@@ -60,8 +60,10 @@ async def test_native_platform_cannot_create_chrome_https_proxy(browser_state):
         await connect(service, method="https_proxy")
 
 
-@pytest.mark.parametrize("scenario", ["failed", "verified", "old", "android", "premium_only"])
-async def test_chrome_auto_rotates_only_recent_unverified_removed_exits(browser_state, scenario):
+@pytest.mark.parametrize(
+    "scenario", ["failed", "verified", "old", "expired", "android", "premium_only"]
+)
+async def test_auto_respects_device_route_history_after_peer_removal(browser_state, scenario):
     postgres, service, worker, _, _, identity = browser_state
     async with postgres.session() as session, session.begin():
         nodes = list(await session.scalars(select(FleetNodeRecord)))
@@ -92,13 +94,26 @@ async def test_chrome_auto_rotates_only_recent_unverified_removed_exits(browser_
         if scenario == "old":
             row = await session.get(ClientLeaseRecord, first_id)
             row.created_at = datetime.now(UTC) - timedelta(minutes=6)
+        if scenario == "expired":
+            row = await session.get(ClientLeaseRecord, first_id)
+            for field in (
+                "created_at",
+                "activated_at",
+                "disconnected_at",
+                "removed_at",
+                "heartbeat_at",
+            ):
+                setattr(row, field, getattr(row, field) - timedelta(minutes=16))
         if scenario == "premium_only":
             node = await session.get(FleetNodeRecord, exits[1].id)
             node.group, node.is_available_for_free = "PREMIUM", False
     second = await connect(service, method="wireguard")
     async with postgres.session() as session:
         row = await session.get(ClientLeaseRecord, UUID(second["id"]))
-        assert row.node_id == exits[1 if scenario == "failed" else 0].id
+        # The legacy 5-minute Chrome hint uses creation time. The shared 15-minute
+        # device score uses removal time, including Android and older sessions.
+        rotate = scenario in {"failed", "old", "android"}
+        assert row.node_id == exits[1 if rotate else 0].id
     await service.get("token", UUID(second["id"]), "revoke")
     assert await worker.tick()
 
