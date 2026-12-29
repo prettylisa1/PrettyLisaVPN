@@ -184,6 +184,8 @@ export async function mountPortal(root) {
     }
   };
   async function request(path, body) {
+    if (path === "/operations" && ["SUBSCRIBE","RENEW"].includes(body?.action))
+      globalThis.dispatchEvent?.(new Event("plv-checkout"));
     const response = await fetch(api + path, {
       method: body === undefined ? "GET" : "POST",
       credentials: "same-origin",
@@ -201,6 +203,7 @@ export async function mountPortal(root) {
       error.status = response.status;
       throw error;
     }
+    if (path === "/overview") globalThis.dispatchEvent?.(new Event("plv-account"));
     return value;
   }
   function screen(title, text) {
@@ -524,6 +527,32 @@ export async function mountPortal(root) {
     if (value.commerce && campaignPayable(p)) return load();
     return begin(p.action, p.offer.id, "SBP", overview.pending_operation_id);
   }
+  function sandboxCheckout() {
+    const offer = overview.offers?.[0];
+    const action = ["SUBSCRIBE", "RENEW"].find(name => overview.actions.includes(name));
+    const pending = overview.pending_operation_id;
+    screen("Sandbox · Тестовая оплата", "Деньги не списываются. Подтверждение выполняет оператор стенда.");
+    if (pending) {
+      root.append(el("p", "Ожидается подтверждение тестовой операции."));
+    } else if (action && offer?.prices?.RUB?.amount_minor) {
+      const command = {
+        action, offer_id: offer.id, currency: "RUB", payment_route: "MIR",
+        request_id: crypto.randomUUID(), expected_revision: overview.revision,
+      };
+      const pay = button("Тестовая оплата · " + offer.prices.RUB.amount_minor / 100 + " ₽", async () => {
+        pay.disabled = true;
+        try {
+          const receipt = await request("/marketing/sandbox", command);
+          if (!receipt.id || receipt.redirect_url) throw Error();
+          window.dispatchEvent(new Event("plv-checkout"));
+          await load();
+        } finally { pay.disabled = false; }
+      }, true);
+      root.append(pay);
+    }
+    if (overview.paid_until) root.append(el("p", overview.plan + " · " + date(overview.paid_until)));
+    root.append(button(t.refresh, () => load()), button(t.logout, logout));
+  }
   async function load(afterLogin = false) {
     let value;
     const choice = nativeChoice;
@@ -578,6 +607,10 @@ export async function mountPortal(root) {
     setHeaderSession(true, () => guard(logout));
     accountEmail = value.email;
     overview = value.billing;
+    if (overview.provider_mode === "SANDBOX" &&
+        ["http://127.0.0.1:18761", "https://test.prettylisavpn.com"].includes(location.origin)) {
+      return sandboxCheckout();
+    }
     try {
       if (androidEntry || (autoPay && autoPayClient === "android")) sessionStorage.setItem(returnKey, account);
       androidReturn = sessionStorage.getItem(returnKey) === account || /Android/i.test(navigator.userAgent);

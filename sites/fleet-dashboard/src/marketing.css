@@ -1,0 +1,129 @@
+.marketing {
+  max-width: 1500px;
+  margin: auto;
+  line-height: 1.45;
+}
+.marketing h1 {
+  font-size: 36px;
+  margin-bottom: 4px;
+}
+.marketing h2 {
+  font-size: 21px;
+  margin: 0 0 16px;
+}
+.marketing p,
+.marketing small {
+  color: #695e78;
+}
+.marketing section,
+.marketing article {
+  background: white;
+  border: 1px solid #e4deed;
+  border-radius: 16px;
+  padding: 20px;
+  margin: 16px 0;
+}
+.marketing fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.marketing select,
+.marketing input,
+.marketing button {
+  font: inherit;
+  font-size: 14px;
+  border-radius: 9px;
+  padding: 9px 12px;
+  border: 1px solid #ded4ed;
+  background: white;
+  color: #422567;
+  max-width: 100%;
+}
+.marketing button {
+  margin: 2px 4px 4px 0;
+}
+.marketing button[aria-pressed="true"],
+.marketing button:hover {
+  background: #4b197f;
+  color: white;
+}
+.mk-filters,
+.mk-cards,
+.mk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+  align-items: end;
+}
+.mk-filters label {
+  color: #706184;
+  font-size: 13px;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.marketing article {
+  margin: 0;
+  padding: 14px;
+  color: #5d5369;
+}
+.marketing strong {
+  display: block;
+  color: #32195b;
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+.mk-scroll {
+  overflow: auto;
+  margin: 12px 0;
+}
+.mk-scroll table {
+  width: 100%;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.mk-scroll td,
+.mk-scroll th {
+  font-weight: 400;
+  text-align: right;
+  padding: 12px 10px;
+  border-bottom: 1px solid #ede9f2;
+}
+.mk-scroll th {
+  background: #f7f4fc;
+  color: #50356e;
+}
+.mk-scroll tr:hover {
+  background: #fbf9ff;
+}
+.mk-scroll :first-child:is(td, th) {
+  text-align: left;
+}
+.mk-bars {
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  margin-top: 8px;
+}
+.mk-bars div {
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+}
+.marketing progress {
+  display: block;
+  max-width: 100%;
+  accent-color: #6b32ae;
+}
+.marketing code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+.marketing [role="alert"] {
+  color: #942f26;
+}

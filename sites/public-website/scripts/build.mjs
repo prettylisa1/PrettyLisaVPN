@@ -74,6 +74,7 @@ export async function build() {
     "lock.svg": "../../apps/windows/src/assets/lock.svg",
     "Rubik.ttf": "../../apps/apple/Resources-iOS/Fonts/Rubik.ttf",
     "OFL.txt": "../../apps/windows/public/fonts/rubik/OFL.txt",
+    "marketing.mjs": "./src/marketing.mjs",
     "app.js": "./src/app.js",
     "google-tag.js": "./src/google-tag.js",
     "yandex-metrika.js": "./src/yandex-metrika.js",
