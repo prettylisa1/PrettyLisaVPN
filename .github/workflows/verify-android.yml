@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     env:
-      ORG_GRADLE_PROJECT_marketingRelease: "true"
+      ORG_GRADLE_PROJECT_marketingRelease: "false"
     name: Debug APK and lint
     outputs:
       artifact_attempt: ${{ steps.identity.outputs.artifact_attempt }}
