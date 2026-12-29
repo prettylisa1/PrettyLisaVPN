@@ -1,0 +1,20 @@
+# Optional production overlay. Explicitly add after compose.yaml only on an
+# approved API host. Never supply the isolated lab key or an Ads write identity.
+services:
+  backend:
+    environment:
+      MARKETING_PRODUCTION: ${MARKETING_PRODUCTION:-false}
+      MARKETING_ISOLATED: "false"
+      MARKETING_LAB_PORTAL: "false"
+      GOOGLE_ADS_CUSTOMER_ID: ${GOOGLE_ADS_CUSTOMER_ID:?Set a read-only Ads customer}
+      GOOGLE_ADS_LOGIN_CUSTOMER_ID: ${GOOGLE_ADS_LOGIN_CUSTOMER_ID:-}
+      GOOGLE_ADS_SERVICE_EMAIL: ${GOOGLE_ADS_SERVICE_EMAIL:?Set the production reader}
+      GOOGLE_ADS_PRIVATE_KEY_FILE: /run/secrets/marketing-reader.pem
+      GOOGLE_ADS_SYNC: ${GOOGLE_ADS_SYNC:-0}
+    volumes:
+      - type: bind
+        source: ${MARKETING_READER_PEM:?Set the absolute path to the production reader key}
+        target: /run/secrets/marketing-reader.pem
+        read_only: true
+        bind:
+          create_host_path: false

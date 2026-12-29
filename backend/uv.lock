@@ -494,7 +494,7 @@ wheels = [
 
 [[package]]
 name = "prettylisavpn-backend"
-version = "1.11.6"
+version = "1.12.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiosmtplib" },

@@ -133,3 +133,10 @@ circle.campaign-chart-acknowledged { fill: #ac73ff; stroke-width: 1; stroke-dash
 .offer-outcome { border-left: 4px solid #5f22d9; padding: 1rem; background: #5f22d90d; overflow-wrap: anywhere; }
 .offer-outcome h3 { margin-top: 0; }
 .campaign-page .section-title { flex-wrap: wrap; gap: .75rem; }
+
+.route-quality .service-table-wrap { max-height: 420px; overflow: auto; }
+.route-quality summary { cursor: pointer; margin-block: 16px; font-weight: 600; }
+.route-trend { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 28px; }
+.route-trend div { position: relative; flex: 1 0 50px; height: 80px; background: #ede9fe; border-radius: 5px; }
+.route-trend span { position: absolute; inset: auto 0 0; background: #5f22d9; border-radius: 5px; }
+.route-trend small { position: absolute; inset: 100% 0 auto; text-align: center; }

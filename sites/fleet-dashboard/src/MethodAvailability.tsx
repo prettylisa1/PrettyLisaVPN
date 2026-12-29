@@ -1,3 +1,4 @@
+import RouteQuality from "./RouteQualityPanel";
 import { validateReportPlan, withPlan, type ReportPlan } from "./reportPlan";
 import { useEffect, useState } from "react";
 import AnalyticsChart from "./AnalyticsChart";
@@ -26,6 +27,7 @@ export default function MethodAvailability({ plan = "ALL" }: { plan?: ReportPlan
   }, [plan]);
   const active = data?.methods.find(row => row.id === selected) ?? data?.methods[0];
   return <div className="service-analytics">
+    {data?.quality && <RouteQuality data={data.quality} generatedAt={data.generated_at} />}
     <section className="panel analytics-chart"><div className="section-title"><div><h2>Доступность способов подключения</h2><p>Семь завершённых дней · GMT+3 · проверка каждого способа раз в день</p></div><select aria-label="Способ подключения для графика" value={active?.id ?? ""} onChange={event => setSelected(event.target.value)}>{data?.methods.map(method => <option key={method.id} value={method.id}>{methodName(method.id)}</option>)}</select></div>
       {error && <p role="alert" className="notice">Не удалось обновить статистику способов подключения. {data && "Показан предыдущий результат."}</p>}
       {!data && !error && <p role="status">Загружаем результаты проверок…</p>}
