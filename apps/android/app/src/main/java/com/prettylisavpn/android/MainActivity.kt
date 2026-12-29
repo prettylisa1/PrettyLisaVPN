@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.prettylisavpn.android.analytics.AppAnalytics.start(applicationContext)
+        if (!screenModel.fixture) runCatching { Marketing.open(applicationContext, intent) }
         acceptBillingReturn(intent)
         VpnPermission.launch = { intent ->
             val answer = CompletableDeferred<Boolean>()
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!screenModel.fixture) runCatching { Marketing.open(applicationContext, intent) }
         acceptBillingReturn(intent)
     }
     private fun acceptBillingReturn(intent: android.content.Intent?) {

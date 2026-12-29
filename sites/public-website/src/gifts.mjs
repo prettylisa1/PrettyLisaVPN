@@ -57,6 +57,7 @@ export async function mountGifts(form, session) {
     button.disabled = true;
     for (const input of scope.querySelectorAll("input")) input.disabled = true;
     try {
+      if (body) globalThis.dispatchEvent?.(new Event("plv-gift-checkout"));
       const response = await fetch("/api/web/billing/gifts" + (body ? "" : "/" + order), {
         method: body ? "POST" : "GET", credentials:"same-origin", cache:"no-store",
         redirect:"error", signal:AbortSignal.timeout(25000),

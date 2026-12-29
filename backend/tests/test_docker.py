@@ -491,3 +491,44 @@ def test_fleet_profile_mounts_credentials_only_in_worker(tmp_path):
     assert worker["volumes"][0]["target"] == "/run/fleet"
     assert worker["volumes"][0]["read_only"]
     assert "ports" not in worker
+
+
+def test_marketing_compose_limits_read_only_key_to_backend(tmp_path):
+    directory = ROOT / "infra/deployment"
+    args = [
+        "compose",
+        "-f",
+        str(directory / "compose.yaml"),
+        "-f",
+        str(directory / "compose.marketing.yaml"),
+        "--profile",
+        "fleet",
+        "config",
+        "--format",
+        "json",
+    ]
+    env = {
+        **deployment_env(),
+        "GOOGLE_ADS_CUSTOMER_ID": "1234567890",
+        "GOOGLE_ADS_SERVICE_EMAIL": "reader@example.invalid",
+    }
+    for name in ("MARKETING_READER_PEM", "MARKETING_PRODUCTION", "GOOGLE_ADS_SYNC"):
+        env.pop(name, None)
+    missing = docker(*args, env=env, check=False)
+    assert missing.returncode != 0 and "MARKETING_READER_PEM" in missing.stderr
+    key = tmp_path / "dummy.pem"
+    key.touch()
+    env["MARKETING_READER_PEM"] = str(key)
+    services = json.loads(docker(*args, env=env).stdout)["services"]
+    api = services["backend"]
+    assert api["environment"]["MARKETING_PRODUCTION"] == "false"
+    assert api["environment"]["GOOGLE_ADS_SYNC"] == "0"
+    assert api["environment"]["MARKETING_LAB_PORTAL"] == "false"
+    target = api["environment"]["GOOGLE_ADS_PRIVATE_KEY_FILE"]
+    (mount,) = [m for m in api["volumes"] if m["target"] == target]
+    assert mount["read_only"] and mount["source"] == str(key)
+    assert not mount.get("bind", {}).get("create_host_path")
+    for name, service in services.items():
+        if name != "backend":
+            assert "GOOGLE_ADS_PRIVATE_KEY_FILE" not in service.get("environment", {})
+            assert all(v["target"] != target for v in service.get("volumes", []))

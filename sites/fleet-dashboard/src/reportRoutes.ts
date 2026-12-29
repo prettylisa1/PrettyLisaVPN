@@ -5,6 +5,7 @@ export const reports = [
   { id: "backend", path: "/dashboard/backend-availability", name: "История доступности" },
   { id: "methods", path: "/dashboard/connection-methods", name: "Способы подключения" },
   { id: "services", path: "/dashboard/services", name: "Сервисы" },
+  { id: "marketing", path: "/dashboard/marketing", name: "Маркетинг" },
   { id: "product", path: "/dashboard/product-analytics", name: "Продуктовая аналитика" },
   { id: "versions", path: "/dashboard/app-versions", name: "Версии приложений" },
 ] as const;

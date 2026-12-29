@@ -272,10 +272,12 @@ def export_signed(
         raise ValueError("signed_release_coordinates_mismatch")
     ci = json.loads(
         subprocess.check_output(
-            ["gh", "api", f"repos/romankenig/PrettyLisaVPN/actions/runs/{run}/attempts/{attempt}"],
+            ["gh", "api", f"repos/prettylisa1/PrettyLisaVPN/actions/runs/{run}/attempts/{attempt}"],
             text=True,
         )
     )
+    if ci.get("path", "").split("@", 1)[0] != ".github/workflows/verify-android.yml":
+        raise ValueError("successful_original_main_build_required")
     if any(
         ci.get(k) != v
         for k, v in {
