@@ -109,6 +109,7 @@ async def test_daily_method_jobs_reserve_relay_ports_without_blocking_clients(vp
             )
         assert await worker.claim(now + timedelta(minutes=7)) is None
         report = await MethodAnalytics(postgres).report(now + timedelta(seconds=1))
+        assert report["quality"]["periods"]["24h"]["rows"][0]["method"] == "wireguard_relay"
         result = next(r for r in report["methods"] if r["id"] == "wireguard_relay")
         assert result["today_score"] == 0 and result["week_score"] == 100
         assert result["observed_days"] == 1 and len(result["points"]) == 7
