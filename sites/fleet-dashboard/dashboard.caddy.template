@@ -93,7 +93,30 @@ handle /dashboard/* {
                 header_up Authorization "Bearer @@MONITOR_TOKEN@@"
             }
         }
-        @analytics_page path /dashboard/experiments /dashboard/experiments/ /dashboard/messages /dashboard/messages/ /dashboard/product-analytics /dashboard/product-analytics/ /dashboard/connection-methods /dashboard/connection-methods/ /dashboard/services /dashboard/services/ /dashboard/app-versions /dashboard/app-versions/ /dashboard/backend-availability /dashboard/backend-availability/
+        @marketing {
+            path /dashboard/api/marketing/overview
+            method GET
+        }
+        handle @marketing {
+            rewrite * /admin/marketing/overview
+            reverse_proxy backend:8000 {
+                header_up Authorization "Bearer @@MONITOR_TOKEN@@"
+            }
+        }
+        @marketing_import {
+            path /dashboard/api/marketing/imports
+            method POST
+        }
+        handle @marketing_import {
+            request_body {
+                max_size 1MB
+            }
+            rewrite * /admin/marketing/imports
+            reverse_proxy backend:8000 {
+                header_up Authorization "Bearer @@CAMPAIGN_TOKEN@@"
+            }
+        }
+        @analytics_page path /dashboard/marketing /dashboard/marketing/ /dashboard/experiments /dashboard/experiments/ /dashboard/messages /dashboard/messages/ /dashboard/product-analytics /dashboard/product-analytics/ /dashboard/connection-methods /dashboard/connection-methods/ /dashboard/services /dashboard/services/ /dashboard/app-versions /dashboard/app-versions/ /dashboard/backend-availability /dashboard/backend-availability/
         handle @analytics_page {
             rewrite * /index.html
             root * /etc/caddy/dashboard/site
