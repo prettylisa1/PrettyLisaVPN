@@ -73,9 +73,10 @@ internal fun VpnControls(actions: VpnActions?, country: String, signedIn: Boolea
     if (status.phase == VpnPhase.CONNECTING) Text(tr(R.string.vpn_first_connection_hint),
         Modifier.testTag("vpn-duration-hint"), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+    val issue = status.issue
     if (status.error != null && status.error != VpnError.FREE_LIMIT) Text(
         if (status.error == VpnError.DEMO_LIMIT) tr(R.string.demo_exhausted)
-        else if (status.issue != null) tr(when (status.issue) {
+        else if (issue != null) tr(when (issue) {
             AttemptIssue.API -> R.string.vpn_issue_api
             AttemptIssue.DNS -> R.string.vpn_issue_dns
             AttemptIssue.TUNNEL -> R.string.vpn_issue_tunnel
