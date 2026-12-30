@@ -116,6 +116,25 @@ export function createVpnConnectionManager(
   let stopping: Promise<void> | null = null;
   let disposed = false;
   let intentRevision = 0;
+  let lastSelection: VpnLocationSelection | null = null;
+  let cancelRecovery: (() => void) | null = null;
+  const recoveries: number[] = [];
+  function changeIntent() {
+    intentRevision++;
+    cancelRecovery?.();
+    cancelRecovery = null;
+  }
+  function waitRecovery(ms: number) {
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        cancelRecovery = null;
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      cancelRecovery = finish;
+    });
+  }
   let recoveredOwner: string | null = null;
   const listeners = new Set<() => void>();
   const emit = (value: VpnConnectionState) => {
@@ -205,14 +224,16 @@ export function createVpnConnectionManager(
     setOwner(value) {
       diagnosticJournal?.setOwner(value);
       if (owner !== value) {
-        intentRevision++;
+        changeIntent();
+        recoveries.length = 0;
+        lastSelection = null;
         owner = value;
         void disconnect().catch(() => fail("", "CLEANUP_FAILED"));
       }
     },
     async connect(_accessToken, selection) {
       if (disposed || run || stopping || active) return;
-      intentRevision++;
+      changeIntent();
       const current = {
         controller: new AbortController(),
         done: Promise.resolve(),
@@ -297,6 +318,7 @@ export function createVpnConnectionManager(
               result.internetVerified
             ) {
               active = adapter;
+              lastSelection = { ...selection };
               details = result.details;
               preference.remember(adapter.id);
               emit({
@@ -374,12 +396,13 @@ export function createVpnConnectionManager(
       await current.done;
     },
     disconnect() {
-      intentRevision++;
+      changeIntent();
       return disconnect();
     },
     async resetMethods(accessToken, selection) {
       if (disposed || run || stopping) return;
-      const revision = ++intentRevision;
+      changeIntent();
+      const revision = intentRevision;
       const expectedOwner = owner;
       preference.clear();
       await disconnect();
@@ -387,18 +410,84 @@ export function createVpnConnectionManager(
         await manager.connect(accessToken, selection);
     },
     async connectionLost(code = "VPN_CONNECTION_LOST") {
-      if (run || !active) return;
+      if (run || stopping || !active || disposed || state.phase !== "CONNECTED")
+        return;
       const method = active.name;
-      try {
-        await disconnect();
-        fail(method, code);
-      } catch {
-        fail(method, "CLEANUP_FAILED");
+      const selection = lastSelection;
+      const account = owner;
+      const revision = intentRevision;
+      const expiry = Date.parse(
+        active.leaseExpiry?.() ?? state.session.expiresAt ?? "",
+      );
+      const current = () =>
+        revision === intentRevision && account === owner && !disposed;
+      const transient = [
+        "VPN_NETWORK_ERROR",
+        "VPN_SERVER_UNAVAILABLE",
+        "VPN_TUNNEL_DOWN",
+        "VPN_CONNECTION_LOST",
+        "VPN_DNS_FAILED",
+        "VPN_DNS_TIMEOUT",
+        "VPN_HTTPS_FAILED",
+        "VPN_HTTPS_TIMEOUT",
+      ].includes(code);
+      // A transport error may leave an old remote lease. Retry only its
+      // idempotent cleanup. Never allocate over an uncertain removal.
+      for (let pass = 0; ; pass++) {
+        try {
+          await disconnect();
+          break;
+        } catch (error) {
+          if (!current()) return;
+          if (
+            !account ||
+            !transient ||
+            pass >= 2 ||
+            !(expiry > Date.now() + 5000) ||
+            !(error instanceof Error) ||
+            !["VPN_NETWORK_ERROR", "VPN_SERVER_UNAVAILABLE"].includes(
+              error.message,
+            )
+          ) {
+            fail(method, "CLEANUP_FAILED");
+            return;
+          }
+          await waitRecovery(5000);
+          if (!current()) return;
+        }
       }
+      if (!current()) return;
+      const now = Date.now();
+      while (recoveries.length && recoveries[0]! <= now - 600_000)
+        recoveries.shift();
+      if (
+        !account ||
+        !selection ||
+        !transient ||
+        !(expiry > now) ||
+        recoveries.length >= 3
+      ) {
+        fail(method, code);
+        return;
+      }
+      recoveries.push(now);
+      emit({ phase: "CONNECTING", backend: "NONE", tunnel: "DOWN" });
+      const deadline = Math.min(expiry, now + 120_000);
+      do {
+        if (!current()) return;
+        await waitRecovery(Math.min(3000, deadline - Date.now()));
+        if (!current()) return;
+        if (Date.now() >= deadline) {
+          fail(method, Date.now() >= expiry ? "VPN_ACCESS_ENDED" : code);
+          return;
+        }
+      } while (globalThis.navigator?.onLine === false);
+      // The adapter resolves a fresh bearer. Never cache a token for recovery.
+      await manager.connect("", selection);
     },
     dispose() {
       diagnosticJournal?.setOwner(null);
-      intentRevision++;
+      changeIntent();
       disposed = true;
       void disconnect().catch(() => fail("", "CLEANUP_FAILED"));
       listeners.clear();
