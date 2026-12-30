@@ -22,6 +22,7 @@ from prettylisavpn.fleet import service_check_model as service_check_model  # no
 from prettylisavpn.fleet import traffic_model as fleet_traffic_model  # noqa: F401
 from prettylisavpn.legacy_vpn import nodes as vpn_nodes_model  # noqa: F401
 from prettylisavpn.legacy_vpn import sessions as vpn_sessions_model  # noqa: F401
+from prettylisavpn.marketing import model as marketing_model  # noqa: F401
 from prettylisavpn.product_analytics import model as product_analytics_model  # noqa: F401
 from prettylisavpn.product_events import model as product_events_model  # noqa: F401
 from prettylisavpn.subscriptions import model as subscriptions_model  # noqa: F401

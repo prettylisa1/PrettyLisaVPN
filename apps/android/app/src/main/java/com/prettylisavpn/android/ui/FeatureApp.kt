@@ -281,6 +281,21 @@ internal fun AuthScreen(model: ScreenModel, otp: Boolean, next: () -> Unit, back
                 Text(tr(R.string.demo_try), style = MaterialTheme.typography.labelLarge)
             }
         }
+        if (!otp && !model.fixture && com.prettylisavpn.android.Marketing.enabled) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var linked by remember { mutableStateOf<Boolean?>(null) }
+            val ru = java.util.Locale.getDefault().language == "ru"
+            TextButton(
+                onClick = { com.prettylisavpn.android.Marketing.paste(context) { linked = it } },
+                modifier = Modifier.testTag("paste-install-code"), enabled = linked != true
+            ) {
+                Text(when (linked) {
+                    true -> if (ru) "Установка привязана" else "Installation linked"
+                    false -> if (ru) "Проверьте код и повторите" else "Check code and retry"
+                    null -> if (ru) "Вставить код установки" else "Paste installation code"
+                }, color = Brand.Mercury)
+            }
+        }
     }
 }
 

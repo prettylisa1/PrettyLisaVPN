@@ -1,0 +1,122 @@
+name: Verify Backend
+'on':
+  workflow_dispatch:
+  push:
+    branches: [codex/marketing-route-candidate, codex/marketing-test-checks, main, develop]
+    paths:
+      - 'backend/**'
+      - 'infra/deployment/**'
+      - 'assets/domain-catalog/**'
+      - 'sites/fleet-dashboard/dashboard.caddy.template'
+      - '.github/workflows/verify-backend.yml'
+
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: Quality, tests, migrations, and image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      POSTGRES_URL: postgresql+asyncpg://prettylisa:ci-only@127.0.0.1:5432/prettylisa
+      VALKEY_URL: redis://127.0.0.1:6379/0
+      OTP_HMAC_SECRET: ci-only-otp-hmac-secret-at-least-32-characters
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: prettylisa
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: prettylisa
+        ports:
+          - '5432:5432'
+        options: '--health-cmd "pg_isready -U prettylisa -d prettylisa" --health-interval 5s --health-timeout 3s --health-retries 10'
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - '6379:6379'
+        options: '--health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Set up uv and dependency cache
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
+        with:
+          version: 0.12.9
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Check formatting
+        run: uv run ruff format --diff . ../infra/deployment/runtime_version.py ../infra/deployment/publish_client.py ../infra/deployment/prepare_client_download.py ../infra/deployment/wait_backend.py ../infra/deployment/publish_website.py ../infra/deployment/deployment_config.py
+      - name: Lint
+        run: uv run ruff check . ../infra/deployment/runtime_version.py ../infra/deployment/publish_client.py ../infra/deployment/prepare_client_download.py ../infra/deployment/wait_backend.py ../infra/deployment/publish_website.py ../infra/deployment/deployment_config.py
+      - name: Type check
+        run: |
+          uv run mypy
+          uv run mypy --strict ../infra/deployment/publish_client.py ../infra/deployment/prepare_client_download.py ../infra/deployment/wait_backend.py ../infra/deployment/publish_website.py ../infra/deployment/deployment_config.py
+      - name: Run unit tests
+        run: uv run pytest -m "not integration and not docker"
+      - name: Render build identity
+        run: |
+          python ../infra/deployment/runtime_version.py \
+            --sha "${{ github.sha }}" --run "${{ github.run_id }}" \
+            --attempt "${{ github.run_attempt }}" --channel "${{ github.ref == 'refs/heads/main' && 'release' || 'preview' }}" > runtime-identity.json
+          bash -n ../infra/deployment/deploy.sh
+      - name: Retain non-secret build identity
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-identity-${{ github.run_id }}-${{ github.run_attempt }}
+          path: backend/runtime-identity.json
+          if-no-files-found: error
+      - name: Validate Alembic migrations
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Run integration tests
+        run: uv run pytest -m integration
+        env:
+          RUN_INTEGRATION_TESTS: '1'
+          MARKET_TEST_DB: local
+      - name: Build backend image
+        run: docker build --tag prettylisavpn-backend:test .
+      - name: Test backend image and deployment configuration
+        run: uv run pytest -m docker
+        env:
+          RUN_DOCKER_TESTS: '1'
+      - name: Export verified image for component-scoped promotion
+        run: |
+          python - <<'PYTHON'
+          import json, subprocess
+          from pathlib import Path
+          identity = json.loads(Path("runtime-identity.json").read_text())
+          subprocess.run(["docker", "tag", "prettylisavpn-backend:test", identity["image"]], check=True)
+          identity["image_id"] = subprocess.check_output(
+              ["docker", "image", "inspect", "--format={{.Id}}", identity["image"]], text=True
+          ).strip()
+          Path("verified-image.json").write_text(json.dumps(identity))
+          PYTHON
+          docker save "$(python -c 'import json; print(json.load(open("verified-image.json"))["image"])')" | gzip -1 > backend-image.tar.gz
+          sha256sum backend-image.tar.gz > backend-image.sha256
+      - name: Retain verified image without deployment
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-backend-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            backend/backend-image.tar.gz
+            backend/backend-image.sha256
+            backend/verified-image.json
+          if-no-files-found: error
+          retention-days: 7

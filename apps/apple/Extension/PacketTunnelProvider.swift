@@ -1,13 +1,21 @@
 import Foundation
 import NetworkExtension
 import PrettyLisaCore
+#if os(iOS)
+import Network
+#endif
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let bridge = PacketBridge()
     private let work = DispatchQueue(label: "com.prettylisavpn.provider")
     private var payload: TunnelPayload?
     private var expiry: DispatchSourceTimer?
+    #if os(iOS)
+    private var pathMonitor: NWPathMonitor?
+    private var uplink = PhoneUplink()
+    #else
     private var pathObservation: NSKeyValueObservation?
+    #endif
     private var stopped = false
     private var generation = 0
 
@@ -40,7 +48,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         do {
                             try self.bridge.start(profile: value.profile, flow: self.packetFlow)
                             self.armExpiry(value.expiresAt)
+                            #if os(iOS)
+                            self.monitorUplink()
+                            #else
                             self.pathObservation = self.observe(\.defaultPath, options: [.new]) { [weak self] _, _ in self?.pathChanged() }
+                            #endif
                             completionHandler(nil)
                         } catch { completionHandler(self.failure("ENGINE_START_FAILED")) }
                     }
@@ -61,13 +73,41 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         expiry = timer; timer.resume()
     }
+    #if os(iOS)
+    private func monitorUplink() {
+        pathMonitor?.cancel()
+        uplink = PhoneUplink()
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+            guard let self, let monitor, monitor === self.pathMonitor, !self.stopped else { return }
+            let physical = path.availableInterfaces.first { item in
+                [.wifi, .cellular, .wiredEthernet].contains(item.type) && path.usesInterfaceType(item.type)
+            }
+            switch self.uplink.update(available: path.status == .satisfied, interface: physical?.name) {
+            case .keep: return
+            case .waitForNetwork:
+                self.generation += 1
+                self.reasserting = true
+            case .restart:
+                self.pathChanged()
+            }
+        }
+        monitor.start(queue: work)
+    }
+    #endif
     private func pathChanged() {
         work.async {
             guard !self.stopped, let payload = self.payload else { return }
+            #if os(iOS)
+            guard self.pathMonitor?.currentPath.status == .satisfied else { return }
+            #endif
             self.generation += 1
             let generation = self.generation
             self.reasserting = true
+            #if !os(iOS)
             guard self.defaultPath?.status == .satisfied else { return }
+            #endif
             guard payload.expiresAt > Date() else { self.cancelTunnelWithError(self.failure("LEASE_EXPIRED")); return }
             // Reset uplink sockets after Wi-Fi/cellular changes, retaining the same authorized peer.
             do {
@@ -111,7 +151,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         work.async {
             self.stopped = true; self.generation += 1
-            self.pathObservation = nil; self.expiry?.cancel(); self.expiry = nil
+            #if os(iOS)
+            self.pathMonitor?.cancel(); self.pathMonitor = nil
+            #else
+            self.pathObservation = nil
+            #endif
+            self.expiry?.cancel(); self.expiry = nil
             try? self.bridge.stop(); self.payload = nil
             completionHandler()
         }
@@ -119,8 +164,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func wake() {
         work.async {
             guard !self.stopped else { return }
-            if self.payload?.expiresAt ?? .distantPast <= Date() { self.cancelTunnelWithError(self.failure("LEASE_EXPIRED")) }
-            else { self.pathChanged() }
+            if self.payload?.expiresAt ?? .distantPast <= Date() { self.cancelTunnelWithError(self.failure("LEASE_EXPIRED")); return }
+            #if !os(iOS)
+            self.pathChanged()
+            #endif
         }
     }
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {

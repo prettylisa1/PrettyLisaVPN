@@ -1,0 +1,40 @@
+name: Verify Fleet dashboard
+'on':
+  workflow_dispatch:
+  push:
+    branches: [codex/marketing-route-candidate, codex/marketing-test-checks, main, develop]
+    paths:
+      - 'sites/fleet-dashboard/**'
+      - '.github/workflows/verify-dashboard.yml'
+
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: sites/fleet-dashboard/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: sites/fleet-dashboard
+      - run: npm run build
+        working-directory: sites/fleet-dashboard
+      - run: npm test
+        working-directory: sites/fleet-dashboard
+      - name: Verify authenticated HA monitoring route with isolated Caddy
+        run: python3 sites/fleet-dashboard/test_http_route.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fleet-dashboard-${{ github.sha }}
+          path: sites/fleet-dashboard/dist/
+          retention-days: 14
+    timeout-minutes: 45
