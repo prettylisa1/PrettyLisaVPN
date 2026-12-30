@@ -1,6 +1,11 @@
 name: Verify Android phone
 'on':
   workflow_dispatch:
+    inputs:
+      verify_tv:
+        description: Also run Android TV contract tests and build the test client
+        type: boolean
+        default: false
   push:
     branches: [codex/marketing-route-candidate, codex/marketing-test-checks, main, develop]
     paths:
@@ -200,6 +205,11 @@ jobs:
           name: android-build-reports-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: apps/android/app/build/reports/
           retention-days: 7
+      - name: Check shared VPN recovery on Android TV after retaining phone artifacts
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_tv
+        run: |
+          ./gradlew --no-daemon -PandroidTv=true -PapiBaseUrl=https://api.test.prettylisavpn.com -PsourceSha="$GITHUB_SHA" :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+
   emulator:
     name: Emulator API ${{ matrix.api }}
     needs: build

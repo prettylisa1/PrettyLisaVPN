@@ -44,6 +44,8 @@ class WireGuardAdapter(private val context: Context, private val sessions: Sessi
     // In-memory acceptance evidence only: fixed stages, counters, no keys/addresses/URLs.
     data class Diagnostic(val stage: String, val failure: String?, val socketCode: String?, val httpStatus: Int?,
         val handshake: Boolean, val rxBytes: Long, val txBytes: Long, val heartbeats: Int)
+    override val attemptStage get() = stage
+    override val probeStatus get() = httpStatus
     @Volatile private var stage = "IDLE"
         set(value) {
             field = value

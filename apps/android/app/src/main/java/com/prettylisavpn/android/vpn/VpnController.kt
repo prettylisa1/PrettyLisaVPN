@@ -15,7 +15,7 @@ enum class VpnError { METHODS_EXHAUSTED, CLEANUP, ACCESS, UNSTABLE, DEMO_LIMIT, 
 internal fun supportFailureCode(error: VpnError?): String? = if (error == VpnError.FREE_LIMIT) "ACCESS" else error?.name
 data class VpnAttempt(val method: VpnMethod, val previousMethod: VpnMethod? = null)
 data class VpnStatus(val phase: VpnPhase = VpnPhase.DISCONNECTED, val error: VpnError? = null,
-    val method: VpnMethod? = null, val attempt: VpnAttempt? = null, val egress: VpnEgress? = null)
+    val method: VpnMethod? = null, val attempt: VpnAttempt? = null, val egress: VpnEgress? = null, val issue: AttemptIssue? = null)
 interface VpnActions {
     val status: kotlinx.coroutines.flow.StateFlow<VpnStatus>
     fun connect(country: String)
@@ -33,6 +33,7 @@ class VpnController(
     private val enabledMethods: () -> Collection<String>? = { null },
     private val healthPolicy: ConnectionHealthPolicy? = null,
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val uplink: () -> Boolean = { true },
     private val diagnostics: (DiagnosticEvent) -> Unit = {},
 ) : VpnActions {
     private fun record(kind: DiagnosticKind, method: VpnMethod? = null, outcome: DiagnosticOutcome? = null,
@@ -85,10 +86,27 @@ class VpnController(
                     val priority = preference.order(allowed.map { it.method.id }.distinct())
                     val ordered = allowed.sortedBy { priority.indexOf(it.method.id) }
                     var connectedAdapter: ConnectionAdapter? = null
-                    for (adapter in ordered) {
+                    val pending = ArrayDeque(ordered)
+                    var retried = false
+                    var lastIssue: AttemptIssue? = null
+                    while (pending.isNotEmpty()) {
+                        val adapter = pending.removeFirst()
+                        if (!uplink()) {
+                            mutable.value = VpnStatus(VpnPhase.WAITING_NETWORK, method = adapter.method)
+                            val restored = withTimeoutOrNull(60_000) {
+                                while (owner() == id && !uplink()) delay(1_000)
+                                true
+                            }
+                            if (restored == null) {
+                                lastIssue = AttemptIssue.OFFLINE
+                                break
+                            }
+                        }
                         ensureActive()
                         if (owner() != id) { mutable.value = VpnStatus(); return@launch }
                         mutable.value = VpnStatus(VpnPhase.CONNECTING, attempt = VpnAttempt(adapter.method, previous))
+                        var cause: Exception? = null
+                        var routeFailure = false
                         var connected = false
                         var terminalError: VpnError? = null
                         val started = elapsedMillis()
@@ -106,16 +124,32 @@ class VpnController(
                             }
                         } catch (e: CancellationException) { outcome = DiagnosticOutcome.CANCELLED; failure = diagnosticFailure(e); throw e }
                         catch (error: AuthFailure) {
+                            cause = error
                             failure = diagnosticFailure(error)
-                            terminalError = when (error.code) {
+                            terminalError = when (error.code.uppercase()) {
                                 "DEMO_QUOTA_EXHAUSTED" -> VpnError.DEMO_LIMIT
                                 "FREE_QUOTA_EXHAUSTED", "FREE_DAILY_LIMIT_REACHED" -> VpnError.FREE_LIMIT
-                                "REGISTRATION_REQUIRED", "FREE_QUOTA_RESERVED" -> VpnError.ACCESS
+                                "REGISTRATION_REQUIRED", "FREE_QUOTA_RESERVED", "DEVICE_REVOKED", "ACCOUNT_UNAVAILABLE",
+                                "USER_BLOCKED", "INVALID_SESSION", "REAUTH_REQUIRED", "AUTHENTICATION_REQUIRED",
+                                "INVALID_ACCESS_TOKEN", "INVALID_REFRESH_TOKEN" -> VpnError.ACCESS
                                 else -> null
                             }
                         }
-                        catch (error: Exception) { failure = diagnosticFailure(error) /* Continue only after completed cleanup. */ }
+                        catch (error: Exception) { cause = error; failure = diagnosticFailure(error) }
                         finally {
+                            if (outcome == DiagnosticOutcome.FAILED) {
+                                lastIssue = attemptIssue(adapter.attemptStage, cause, adapter.probeStatus)
+                                routeFailure = adapter.attemptStage in setOf("DNS", "HTTPS", "HANDSHAKE",
+                                    "NETWORK", "EGRESS_MISMATCH", "VERIFICATION_FAILED") &&
+                                    cause !is AuthFailure && adapter.probeStatus !in listOf(401, 403)
+                                if (adapter.probeStatus in listOf(401, 403)) terminalError = VpnError.ACCESS
+                                failure = when (lastIssue) {
+                                    AttemptIssue.TIMEOUT -> DiagnosticFailure.TIMEOUT
+                                    AttemptIssue.DNS -> DiagnosticFailure.DNS
+                                    AttemptIssue.PERMISSION -> DiagnosticFailure.PERMISSION
+                                    else -> failure ?: DiagnosticFailure.OTHER
+                                }
+                            }
                             record(DiagnosticKind.VPN_RESULT, adapter.method, outcome, failure, elapsedMillis() - started)
                             if (!connected) withContext(NonCancellable) {
                             try { adapter.disconnect() } catch (error: Exception) { active = adapter; throw error }
@@ -126,9 +160,15 @@ class VpnController(
                         }
                         if (connected) break
                         previous = adapter.method
+                        if (lastIssue == AttemptIssue.PERMISSION) break
+                        if (!retried && country == "AUTO" && routeFailure) {
+                            retried = true
+                            pending.addFirst(adapter)
+                            delay(500)
+                        }
                     }
                     val adapter = connectedAdapter ?: run {
-                        mutable.value = VpnStatus(VpnPhase.FAILED, VpnError.METHODS_EXHAUSTED, method = previous)
+                        mutable.value = VpnStatus(VpnPhase.FAILED, VpnError.METHODS_EXHAUSTED, method = previous, issue = lastIssue)
                         return@launch
                     }
                     val policy = healthPolicy ?: return@launch
