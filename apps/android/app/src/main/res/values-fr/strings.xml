@@ -385,11 +385,11 @@
     <string name="faq_split_a">les nouvelles versions Windows, Android, iOS, macOS et Chrome proposent trois modes principaux sur l’accueil :\n\n• « tout » : le trafic passe par le VPN.\n• « sélectionnés » : les services sélectionnés passent par le VPN, le reste directement.\n• « sauf sélectionnés » : les services sélectionnés passent directement, le reste par le VPN.\n\nles deux modes sélectifs conservent des listes séparées. choisissez des services ou ajoutez un masque : example.com désigne le site lui-même, *.example.com uniquement ses sous-domaines. l’enregistrement déconnecte le VPN ; reconnectez-le ensuite.\n\nle routage automatique est activé par défaut. une erreur réseau au début d’une connexion peut déclencher un essai par l’autre route. une connexion directe révèle votre adresse IP habituelle au site. désactivez cette option pour respecter strictement le mode principal. les formulaires envoyés et les réponses déjà commencées ne sont pas rejoués ; une erreur du site n’est pas un échec de route. tous les sites ne peuvent pas être rendus accessibles et Chrome ne change pas de route pour certaines erreurs de proxy.\n\nDEMO ne propose que le mode principal « tout ». l’extension Chrome agit uniquement dans le navigateur. les anciennes versions peuvent proposer d’autres réglages.\n\nle choix automatique de route et son explication se trouvent dans les paramètres avancés. le mode de protection principal se choisit sur l’accueil.</string>
     <string name="faq_support_q">comment contacter le support ?</string>
     <string name="faq_support_a">ouvrez le [formulaire d’assistance] dans l’application ou écrivez à help@prettylisavpn.com. décrivez le problème et indiquez quand il est survenu.</string>
-    <string name="vpn_issue_api">Le service VPN ne répond pas.</string>
-    <string name="vpn_issue_dns">Échec de la résolution DNS dans le tunnel.</string>
-    <string name="vpn_issue_tunnel">Impossible de lancer le tunnel VPN.</string>
-    <string name="vpn_issue_egress">Adresse de sortie VPN non confirmée.</string>
-    <string name="vpn_issue_timeout">Délai de vérification du tunnel dépassé.</string>
-    <string name="vpn_issue_permission">Autorisez la connexion VPN.</string>
-    <string name="vpn_issue_offline">Réseau indisponible. Reconnectez-vous puis réessayez.</string>
+    <string name="vpn_issue_api">le service VPN ne répond pas.</string>
+    <string name="vpn_issue_dns">échec de la résolution DNS dans le tunnel.</string>
+    <string name="vpn_issue_tunnel">impossible de lancer le tunnel VPN.</string>
+    <string name="vpn_issue_egress">adresse de sortie VPN non confirmée.</string>
+    <string name="vpn_issue_timeout">délai de vérification du tunnel dépassé.</string>
+    <string name="vpn_issue_permission">autorisez la connexion VPN.</string>
+    <string name="vpn_issue_offline">réseau indisponible. reconnectez-vous puis réessayez.</string>
 </resources>
