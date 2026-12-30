@@ -39,7 +39,7 @@ class AndroidVpnHost private constructor(context: Context, private val sessions:
         listOf(wireguard, relay) + engines, preference, recovery = recovery,
         enabledMethods = { DeviceMethodSelection.get(context).current() }, healthPolicy = ConnectionHealthPolicy(),
         elapsedMillis = android.os.SystemClock::elapsedRealtime,
-        diagnostics = diagnostics::append)
+        uplink = { underlyingNetworkAvailable(context) }, diagnostics = diagnostics::append)
     init {
         scope.launch { controller.status.collect { state ->
             diagnostics.record(

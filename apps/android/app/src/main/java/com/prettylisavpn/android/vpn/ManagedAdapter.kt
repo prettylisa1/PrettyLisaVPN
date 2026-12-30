@@ -38,6 +38,8 @@ internal class ManagedAdapter(private val context: Context, private val sessions
     private var lease: ManagedLease? = null
     override val egress get() = lease?.let { VpnEgress(it.id, it.country, it.configuration?.expected_egress_ips?.firstOrNull()) }
     private var acquired = false
+    override val attemptStage get() = stage
+    override val probeStatus get() = httpStatus
     @Volatile private var stage = "IDLE"
         set(value) {
             field = value
@@ -113,7 +115,7 @@ internal class ManagedAdapter(private val context: Context, private val sessions
         val verified = verifyConnection(isUp = runtime::isUp) { verify(network, ready, config) }
         return if (verified && runtime.isUp()) {
             stage = "VERIFIED"; ConnectionResult.Verified
-        } else { stage = "VERIFICATION_FAILED"; ConnectionResult.Failed }
+        } else { stage = if (!verified) "EGRESS_MISMATCH" else "VERIFICATION_FAILED"; ConnectionResult.Failed }
     }
     private suspend fun verify(network: Network, row: ManagedLease, config: ManagedConfiguration): Boolean =
         sessions.request { token -> withContext(Dispatchers.IO) {
