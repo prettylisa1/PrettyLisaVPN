@@ -1,5 +1,6 @@
 package com.prettylisavpn.android.auth
 
+import com.prettylisavpn.android.BuildConfig
 import com.prettylisavpn.android.data.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -102,7 +103,7 @@ class AccountHttpTest {
         server.enqueue(MockResponse().setBody("""{"id":"$id","revision":3,"acknowledged":true}"""))
         val m=api.messages("synthetic").single();assertEquals("2030-01-01T00:00:00Z",m.expiresAt);assertEquals("SUBSCRIPTION",m.destination);assertTrue(m.body.contains("• One"));api.acknowledge("synthetic",id,3)
         val request=server.takeRequest().requestUrl!!
-        assertEquals("ANDROID",request.queryParameter("platform"));assertEquals("0.5.0",request.queryParameter("app_version"));assertEquals("2",request.queryParameter("schema_version"));assertTrue(server.takeRequest().body.readUtf8().contains("\"revision\":3"))
+        assertEquals(if (BuildConfig.TELEVISION) "ANDROID_TV" else "ANDROID",request.queryParameter("platform"));assertEquals("0.5.0",request.queryParameter("app_version"));assertEquals("2",request.queryParameter("schema_version"));assertTrue(server.takeRequest().body.readUtf8().contains("\"revision\":3"))
     }
     @Test fun supportMultipartOmitsUnsupportedDiagnosticsAndLooksUpStatus()=runBlocking {
         val id="20000000-0000-0000-0000-000000000005"

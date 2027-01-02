@@ -1,5 +1,6 @@
 package com.prettylisavpn.android.auth
 
+import com.prettylisavpn.android.BuildConfig
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -52,7 +53,13 @@ class HttpAuthApiTest {
         assertEquals("/api/auth/demo", request.path); assertEquals("POST", request.method)
         assertNull(request.getHeader("Authorization"))
         val body = JsonParser.parseString(request.body.readUtf8()).asJsonObject
-        assertEquals(setOf("device_key"), body.keySet()); assertEquals("a".repeat(64), body["device_key"].asString)
+        if (BuildConfig.TELEVISION) {
+            assertEquals(setOf("device_key", "platform"), body.keySet())
+            assertEquals("ANDROID_TV", body["platform"].asString)
+        } else {
+            assertEquals(setOf("device_key"), body.keySet())
+        }
+        assertEquals("a".repeat(64), body["device_key"].asString)
         assertTrue(profile.isDemo); assertEquals("", profile.email)
         assertEquals(123, profile.freeTime!!.seconds); assertEquals(900, profile.freeTime!!.dailyLimitSeconds)
         assertEquals("Bearer bearer-private", server.takeRequest().getHeader("Authorization"))
@@ -63,7 +70,7 @@ class HttpAuthApiTest {
         api.requestOtp("person@example.com"); api.verifyOtp("person@example.com", "123456", "a1d3475f-0155-49e9-88a9-27125a19b12d", "Test phone")
         val request = server.takeRequest(); assertEquals("/api/auth/request-otp", request.path); assertNull(request.getHeader("Authorization"))
         val verify = server.takeRequest(); val json = JsonParser.parseString(verify.body.readUtf8()).asJsonObject
-        assertEquals("/api/auth/verify-otp", verify.path); assertEquals("ANDROID", json["platform"].asString)
+        assertEquals("/api/auth/verify-otp", verify.path); assertEquals(if (BuildConfig.TELEVISION) "ANDROID_TV" else "ANDROID", json["platform"].asString)
         assertTrue(json["allow_device_management"].asJsonPrimitive.isBoolean)
         assertTrue(json["allow_device_management"].asBoolean)
         assertEquals("123456", json["code"].asString); assertEquals("a1d3475f-0155-49e9-88a9-27125a19b12d", json["installation_id"].asString)

@@ -54,6 +54,19 @@ actor VPNTransport: HTTPTransport {
     }
 }
 final class VPNTests: XCTestCase {
+    func testPhoneUplinkIgnoresRouteNotificationsAndRestartsOncePerHandover() {
+        var path = PhoneUplink()
+        XCTAssertEqual(path.update(available: true, interface: "en0"), .keep)
+        XCTAssertEqual(path.update(available: true, interface: nil), .keep)
+        XCTAssertEqual(path.update(available: true, interface: "en0"), .keep)
+        XCTAssertEqual(path.update(available: true, interface: "pdp_ip0"), .restart)
+        XCTAssertEqual(path.update(available: true, interface: "pdp_ip0"), .keep)
+        XCTAssertEqual(path.update(available: false, interface: nil), .waitForNetwork)
+        XCTAssertEqual(path.update(available: false, interface: nil), .keep)
+        XCTAssertEqual(path.update(available: true, interface: "pdp_ip0"), .restart)
+        XCTAssertEqual(path.update(available: true, interface: "pdp_ip0"), .keep)
+    }
+
     @MainActor func testDisconnectDuringStartupStopsAndRevokesOnlyOnce() async throws {
         let http = VPNTransport(), driver = TestDriver()
         driver.deferStart = true

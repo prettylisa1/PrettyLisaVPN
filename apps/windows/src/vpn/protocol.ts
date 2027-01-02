@@ -22,5 +22,6 @@ export interface ConnectionAdapter {
     signal: AbortSignal,
   ): Promise<ConnectionResult>;
   disconnect(): Promise<void>;
+  leaseExpiry?(): string | undefined;
   recover?(): Promise<void>;
 }
