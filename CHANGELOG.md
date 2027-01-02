@@ -6,6 +6,11 @@
 
 ## Unreleased
 
+- Android phone 1.5.2 (98) → 1.5.3 (99). Scope API entry failures and readiness
+  to each network route. Let both HTTPS probes finish and recover transient
+  remote cleanup failures before repeating AUTO. No backend or API changes.
+  Build and publication evidence in the Android 1.5.3 promotion PR.
+
 - Production candidate from develop a8369776, based on main 721f9357.
   Android 1.5.1 (97) → 1.5.2 (98) and TV 1.1.1 (12) → 1.1.2 (13) retry AUTO
   after cleanup and explain failures. Windows 1.4.1 → 1.4.2 bounds recovery
