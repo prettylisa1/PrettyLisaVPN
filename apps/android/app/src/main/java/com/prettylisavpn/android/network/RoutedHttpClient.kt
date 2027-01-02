@@ -8,7 +8,9 @@ import java.net.Proxy
 import javax.net.SocketFactory
 
 /** A route change must not reuse TCP/HTTP2 sockets opened before the VPN. */
-internal class HttpRoute(val sockets: SocketFactory? = null, val dns: Dns? = null, val network: Network? = null)
+internal class HttpRoute(val sockets: SocketFactory? = null, val dns: Dns? = null, val network: Network? = null) {
+    val entries = ApiEntryHealth(tunnel = sockets != null)
+}
 
 internal object HttpRoutes {
     @Volatile var current = HttpRoute()
@@ -27,11 +29,7 @@ internal object HttpRoutes {
 
 /** Preserve each caller's auth, timeout and replay policy; replace only its route and pool. */
 internal class RoutedHttpClient(original: OkHttpClient) {
-    private val base = original.newBuilder().apply {
-        if (original.interceptors.none { it is ApiFailover }) addInterceptor(ApiFailover())
-        if (original.interceptors.none { it is com.prettylisavpn.android.diagnostics.HttpRequestTrace })
-            addInterceptor(com.prettylisavpn.android.diagnostics.HttpRequestTrace())
-    }.build()
+    private val base = original
     private var route: HttpRoute? = null
     private var client = base
 
@@ -40,6 +38,10 @@ internal class RoutedHttpClient(original: OkHttpClient) {
         if (route !== next) {
             client.connectionPool.evictAll()
             client = base.newBuilder().connectionPool(ConnectionPool()).apply {
+                interceptors().removeAll { it is ApiFailover }
+                addInterceptor(ApiFailover(next.entries))
+                if (interceptors().none { it is com.prettylisavpn.android.diagnostics.HttpRequestTrace })
+                    addInterceptor(com.prettylisavpn.android.diagnostics.HttpRequestTrace())
                 if (next.sockets != null && next.dns != null) {
                     socketFactory(next.sockets)
                     dns(next.dns)

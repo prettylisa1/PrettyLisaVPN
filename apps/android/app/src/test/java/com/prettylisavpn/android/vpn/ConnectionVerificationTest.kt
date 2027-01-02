@@ -9,19 +9,29 @@ import org.junit.Test
 
 class ConnectionVerificationTest {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test fun bothProbesShareOneEightSecondDeadline() = kotlinx.coroutines.test.runTest {
+    @Test fun bothProbesShareOneBoundedDeadline() = kotlinx.coroutines.test.runTest {
         var probes = 0
         try {
             verifyConnection(isUp = { true }) {
                 probes++
-                kotlinx.coroutines.delay(4_000)
+                kotlinx.coroutines.delay(7_000)
                 throw IOException()
             }
             fail("Dead tunnel accepted")
         } catch (_: VpnOperationTimeout) {
-            assertEquals(8_000L, testScheduler.currentTime)
+            assertEquals(14_000L, testScheduler.currentTime)
             assertEquals(2, probes)
         }
+    }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun slowFirstHandshakeLeavesTimeForSecondHttpsExchange() = kotlinx.coroutines.test.runTest {
+        var probes = 0
+        assertTrue(verifyConnection(isUp = { true }) {
+            kotlinx.coroutines.delay(5_900)
+            if (++probes == 1) throw java.net.SocketTimeoutException()
+            true
+        })
+        assertEquals(12_800L, testScheduler.currentTime)
     }
     @Test fun transientDnsFailureRetriesTheSameLiveTunnel() = runBlocking {
         var probes = 0; var pauses = 0

@@ -16,3 +16,14 @@ API и формат диагностики совместимы. Изменен�
 Wi-Fi → мобильную сеть, повторное отсутствие связи, ручную страну и отказ доступа.
 Сопоставить число сессий на устройстве, подтверждение выхода и причины ошибок.
 Результаты CI и SHA указываются в PR. Публикация не входит в эту проверку.
+
+## Android phone 1.5.3 (99)
+
+Reproduce from 1.5.2 (98) in AUTO / include with only WireGuard Relay enabled.
+Each VPN network owns its API readiness and cooldowns. A restored physical route
+starts with the last known physical preference. Two six-second probe calls share
+a 14-second ceiling with one pause. Require verified egress. During transient
+cleanup failures retry the previous lease before each AUTO retry. With only WireGuard Relay enabled, allow up to three
+sequential attempts per AUTO cycle. Other selections retain one retry. Check
+cancellation, owner changes and repeated connects on a device. No TV release,
+schema migration or backend dependency. See release PR for SHA and CI evidence.

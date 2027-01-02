@@ -50,7 +50,7 @@ internal fun VpnControls(actions: VpnActions?, country: String, signedIn: Boolea
         else -> R.string.ui_not_connected
     }), Modifier.testTag("vpn-status").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
     if (status.phase == VpnPhase.CONNECTING) status.attempt?.let { attempt ->
-        Text(if (attempt.previousMethod == null) tr(R.string.vpn_trying_method, methodName(attempt.method))
+        Text(if (attempt.previousMethod == null || attempt.previousMethod == attempt.method) tr(R.string.vpn_trying_method, methodName(attempt.method))
             else tr(R.string.vpn_switching_method, methodName(attempt.previousMethod), methodName(attempt.method)),
             Modifier.testTag("vpn-attempt").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
     }
@@ -88,7 +88,7 @@ internal fun VpnControls(actions: VpnActions?, country: String, signedIn: Boolea
         else if (status.error == VpnError.METHODS_EXHAUSTED) tr(R.string.vpn_placeholder_exhausted, status.method?.label ?: "")
         else tr(when (status.error) {
             VpnError.UNSTABLE -> R.string.vpn_unstable
-            VpnError.CLEANUP -> if (active) R.string.vpn_cleanup else R.string.vpn_failed
+            VpnError.CLEANUP -> if (active) R.string.vpn_cleanup else R.string.vpn_issue_api
             else -> R.string.vpn_failed
         }), Modifier.testTag("vpn-error"), style = MaterialTheme.typography.bodySmall, color = Brand.PersianRed)
 }

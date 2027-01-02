@@ -14,9 +14,26 @@ import okio.Buffer
 import java.io.IOException
 
 class ApiFailoverTest {
+    @Test fun failedTunnelAndLateResponsesCannotBlockCleanupOnRestoredUplink() {
+        val uplink = HttpRoutes.current.entries
+        val initial = ApiEntries.preferred()
+        val tunnel = ApiEntryHealth(tunnel = true)
+        assertEquals("api.prettylisavpn.com", tunnel.candidates().first())
+        tunnel.accepted(ApiEntries.hosts[1])
+        ApiEntries.hosts.forEach { tunnel.failed(it) }
+        assertTrue(tunnel.candidates().isEmpty())
+        assertEquals(initial, ApiEntries.preferred())
+        assertEquals(3, uplink.candidates().size)
+        assertTrue(uplink.ready())
+        HttpRoutes.default()
+        tunnel.failed(initial)
+        assertEquals(3, HttpRoutes.current.entries.candidates().size)
+        assertFalse(HttpRoutes.current.entries.ready())
+    }
+
     @Before fun resetSelection() {
-        ApiEntries.hosts.forEach { ApiEntries.accepted(it) }
-        ApiEntries.accepted(ApiEntries.hosts.first())
+        ApiEntries.hosts.forEach { HttpRoutes.current.entries.accepted(it) }
+        HttpRoutes.current.entries.accepted(ApiEntries.hosts.first())
     }
     private fun response(request: Request, code: Int, body: String) = Response.Builder()
         .request(request).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
@@ -33,11 +50,11 @@ class ApiFailoverTest {
     }
     @Test fun fixedEntriesAndCooldown() {
         assertFalse(ApiEntries.hosts.contains("evil.example"))
-        ApiEntries.accepted("api-b.prettylisavpn.com")
-        assertEquals("api-b.prettylisavpn.com", ApiEntries.candidates().first())
-        ApiEntries.failed("api-b.prettylisavpn.com")
-        assertFalse(ApiEntries.candidates().contains("api-b.prettylisavpn.com"))
-        ApiEntries.accepted("api-a.prettylisavpn.com")
+        HttpRoutes.current.entries.accepted("api-b.prettylisavpn.com")
+        assertEquals("api-b.prettylisavpn.com", HttpRoutes.current.entries.candidates().first())
+        HttpRoutes.current.entries.failed("api-b.prettylisavpn.com")
+        assertFalse(HttpRoutes.current.entries.candidates().contains("api-b.prettylisavpn.com"))
+        HttpRoutes.current.entries.accepted("api-a.prettylisavpn.com")
     }
     @Test fun ambiguousDurablePostRetainsExactBodyAndCredentialsSequentially() {
         val requests = mutableListOf<Request>()
@@ -69,7 +86,7 @@ class ApiFailoverTest {
         }
     }
     @Test fun otpUsesCredentialFreeProbeAndIsNeverReplayedAfterLostResponse() {
-        ApiEntries.failed(ApiEntries.hosts.first())
+        HttpRoutes.current.entries.failed(ApiEntries.hosts.first())
         val requests = mutableListOf<Request>()
         val client = OkHttpClient.Builder().addInterceptor(ApiFailover()).addInterceptor { chain ->
             val request = chain.request(); requests.add(request)
