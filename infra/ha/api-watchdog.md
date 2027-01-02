@@ -17,7 +17,23 @@ The journal transition on the writer must show peer_reporting=true.
 - Arm after 30 healthy seconds per leader epoch. A new leader has to prove
   readiness before it can initiate any further transfer. No preferred failback.
 - After 15 seconds of failures, shorten the interval between checks from 3 s to
-  1 s. A healthy check or sample gap over 12 s breaks the sequence.
+  1 s. A healthy check breaks the continuous sequence; a sample gap over 12 s
+  discards accumulated evidence as well. A new epoch or 30 continuously healthy
+  seconds resets rolling evidence and recovery state.
+- On both production hosts (source a0e3c86d), in addition to the continuous rule, count fully observed
+  overlapping failed seconds in the past 90 s. Each witness sends a bounded
+  bitmap of complete one-second buckets, with conservative edge allowance,
+  fresh epoch and matching image; discard rolling evidence on image change,
+  maintenance pause, or a local clock step over one second. Only intersection counts, not independent
+  totals. Missing/stale/legacy votes cannot trigger rolling actions. Both current
+  probes must still be failing. At 30 overlapping seconds the same single restart
+  is eligible; at 60 overlapping seconds after restart, with at least 15 s
+  recovery allowance and the unchanged synchronous standby/ownership gates, one
+  named Patroni switchover is eligible. Timing quantization, probe gaps and
+  freshness may delay action. Both hosts need the matching implementation to
+  enable the rolling path; no standby or leader checks are relaxed.
+  Verify clock synchronization and test burst, stale vote, disjoint outage,
+  restart recovery, and unsafe standby cases before any production deployment.
 - At 30 seconds of overlapping failure, recheck ownership and readiness and
   restart just the API container once. Keep the workers under the existing guard.
 - At 60 seconds of overlapping failure, require the stopped matching application
