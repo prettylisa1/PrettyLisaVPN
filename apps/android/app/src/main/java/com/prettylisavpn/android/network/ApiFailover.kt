@@ -52,7 +52,8 @@ internal class ApiEntryHealth(private val tunnel: Boolean) {
     @Synchronized fun ready(): Boolean = System.nanoTime() < readyUntil
     @Synchronized fun accepted(host: String) {
         require(host in ApiEntries.hosts); selected = host; failures.remove(host)
-        readyUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(30); if (!tunnel) ApiEntries.remember(host)
+        readyUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        if (!tunnel) ApiEntries.remember(host)
     }
     @Synchronized fun failed(host: String) {
         val count = minOf(5, (failures[host]?.first ?: 0) + 1)

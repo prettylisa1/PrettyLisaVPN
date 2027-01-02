@@ -92,6 +92,24 @@ class RouteRetryTest {
         }
     }
 
+    @Test fun singleRelayAutoIsBoundedAndNeverOverlapsLeases() = runTest {
+        val events = mutableListOf<String>()
+        val relay = object : ConnectionAdapter {
+            override val method = VpnMethod("wireguard_relay", "WireGuard+")
+            override val attemptStage = "HTTPS"
+            override suspend fun connect(country: String): ConnectionResult {
+                events += country
+                throw java.net.SocketTimeoutException()
+            }
+            override suspend fun disconnect() { events += "closed" }
+        }
+        val vpn = VpnController({ "owner" }, backgroundScope, listOf(relay))
+        vpn.connect("AUTO"); advanceTimeBy(60_000); runCurrent()
+        assertEquals(List(3) { listOf("AUTO","closed") }.flatten(), events)
+        assertEquals(AttemptIssue.TIMEOUT, vpn.status.value.issue)
+        assertEquals(VpnPhase.FAILED, vpn.status.value.phase)
+    }
+
     @Test fun classifyOnlySafeReasons() {
         assertEquals(AttemptIssue.DNS, attemptIssue("DNS", null, null))
         assertEquals(AttemptIssue.API, attemptIssue("HTTPS", null, 503))

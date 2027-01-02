@@ -23,6 +23,7 @@ Reproduce from 1.5.2 (98) in AUTO / include with only WireGuard Relay enabled.
 Each VPN network owns its API readiness and cooldowns. A restored physical route
 starts with the last known physical preference. Two six-second probe calls share
 a 14-second ceiling with one pause. Require verified egress. During transient
-cleanup failures retry the previous lease before the sole AUTO retry. Check
+cleanup failures retry the previous lease before each AUTO retry. With only WireGuard Relay enabled, allow up to three
+sequential attempts per AUTO cycle. Other selections retain one retry. Check
 cancellation, owner changes and repeated connects on a device. No TV release,
 schema migration or backend dependency. See release PR for SHA and CI evidence.

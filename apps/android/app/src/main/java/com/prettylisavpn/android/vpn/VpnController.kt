@@ -87,7 +87,10 @@ class VpnController(
                     val ordered = allowed.sortedBy { priority.indexOf(it.method.id) }
                     var connectedAdapter: ConnectionAdapter? = null
                     val pending = ArrayDeque(ordered)
-                    var retried = false
+                    // With a single relay method there is no alternate adapter. Let AUTO
+                    // request one more route after two consecutive verification failures.
+                    val retryLimit = if (ordered.singleOrNull()?.method?.id == "wireguard_relay") 2 else 1
+                    var retries = 0
                     var lastIssue: AttemptIssue? = null
                     while (pending.isNotEmpty()) {
                         val adapter = pending.removeFirst()
@@ -175,10 +178,10 @@ class VpnController(
                         if (connected) break
                         previous = adapter.method
                         if (lastIssue == AttemptIssue.PERMISSION) break
-                        if (!retried && country == "AUTO" && routeFailure) {
-                            retried = true
+                        if (retries < retryLimit && country == "AUTO" && routeFailure) {
+                            retries++
                             pending.addFirst(adapter)
-                            delay(500)
+                            delay(500L * retries)
                         }
                     }
                     val adapter = connectedAdapter ?: run {
