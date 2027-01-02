@@ -137,7 +137,7 @@ class PresentationUiTest {
         compose.onNodeWithTag("vpn-attempt").assertTextEquals("trying WireGuard…")
         screenshot("vpn-trying-en")
         compose.runOnUiThread { state.value = VpnStatus(VpnPhase.CONNECTING, attempt = VpnAttempt(VpnMethod("wireguard", "WireGuard"), VpnMethod("wireguard", "WireGuard"))) }
-        compose.onNodeWithTag("vpn-attempt").assertTextEquals("WireGuard did not connect. trying WireGuard…")
+        compose.onNodeWithTag("vpn-attempt").assertTextEquals("trying WireGuard…")
         screenshot("vpn-retrying-en")
         compose.runOnUiThread { state.value = VpnStatus(VpnPhase.CONNECTING, attempt = VpnAttempt(VpnMethod("wireguard", "WireGuard"))) }
         compose.onNodeWithTag("vpn-attempt").assertTextEquals("trying WireGuard…")

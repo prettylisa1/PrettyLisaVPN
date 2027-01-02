@@ -126,7 +126,7 @@ internal class ManagedAdapter(private val context: Context, private val sessions
                     return network.getAllByName(hostname).toList().also { stage = "HTTPS" }
                 } })
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-                .connectTimeout(3, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).callTimeout(4, TimeUnit.SECONDS).build()
+                .connectTimeout(3, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).callTimeout(6, TimeUnit.SECONDS).build()
             try {
                 client.newCall(Request.Builder().url("${BuildConfig.API_BASE_URL}/vpn/sessions/${row.id}/probe")
                     .header("Authorization", "Bearer $token").header("Cache-Control", "no-store").build()).probeExchange().let { response ->

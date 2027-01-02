@@ -8,7 +8,7 @@ internal suspend fun verifyConnection(
     isUp: suspend () -> Boolean,
     pause: suspend () -> Unit = { delay(1_000) },
     probe: suspend () -> Boolean,
-): Boolean = vpnDeadline(8_000) {
+): Boolean = vpnDeadline(14_000) {
     try { probe() }
     catch (error: IOException) {
         if (!isUp()) throw error
