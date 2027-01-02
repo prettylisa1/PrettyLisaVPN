@@ -1,0 +1,51 @@
+---
+- name: Install the two API availability witnesses on an established production pair
+  hosts: ha_data
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    service_name: "prettylisavpn-api-watchdog@{{ inventory_hostname }}.service"
+  tasks:
+    - name: Require explicit pair approval and known WireGuard addresses
+      ansible.builtin.assert:
+        that:
+          - ha_phase == 'production'
+          - api_watchdog_pair | default(false) | bool
+          - ansible_play_hosts_all | sort == ['ha-primary', 'ha-replica']
+          - ansible_host == {'ha-primary':'72.56.83.148', 'ha-replica':'62.83.149.83'}[inventory_hostname]
+          - ha_ip == {'ha-primary':'10.77.29.1', 'ha-replica':'10.77.29.2'}[inventory_hostname]
+    - name: Verify established host, Python dependencies, guard and armed deployment
+      ansible.builtin.shell: |
+        set -eu
+        test -f /opt/prettylisavpn-ha/PRODUCTION_DATA
+        test -f /opt/prettylisavpn-ha/app/ARMED
+        test -r /opt/prettylisavpn-ha/data/patroni.yml
+        ip -4 addr show dev wg-ha | grep -F 'inet {{ ha_ip }}/'
+        systemctl is-active prettylisavpn-ha-guard
+        systemctl is-active prettylisavpn-ha-monitor
+        /usr/bin/python3 -IB -c 'import yaml'
+      changed_when: false
+      check_mode: false
+    - name: Install watchdog
+      ansible.builtin.copy:
+        src: api_watchdog.py
+        dest: /opt/prettylisavpn-ha/bin/api_watchdog.py
+        mode: '0600'
+        backup: true
+        validate: /usr/bin/python3 -m py_compile %s
+      register: code
+    - name: Install service
+      ansible.builtin.copy:
+        src: prettylisavpn-api-watchdog@.service
+        dest: /etc/systemd/system/prettylisavpn-api-watchdog@.service
+        mode: '0644'
+        backup: true
+      register: unit
+    - name: Activate only the matching witness
+      ansible.builtin.systemd_service:
+        name: "{{ service_name }}"
+        state: "{{ 'restarted' if code.changed or unit.changed else 'started' }}"
+        daemon_reload: true
+        enabled: true
+      when: not ansible_check_mode

@@ -6,6 +6,14 @@
 
 ## Unreleased
 
+- Production candidate from develop a8369776, based on main 721f9357.
+  Android 1.5.1 (97) → 1.5.2 (98) and TV 1.1.1 (12) → 1.1.2 (13) retry AUTO
+  after cleanup and explain failures. Windows 1.4.1 → 1.4.2 bounds recovery
+  and verifies the tunnel. iOS 0.13.1 → 0.13.2 ignores duplicate path changes.
+  Retain production TV universal signing and Windows routing. API watchdog
+  from #13, no backend or schema changes. See docs/client-recovery-20.md
+  and the promotion PR for build coordinates and publication checks.
+
 - Backend 1.11.6 → 1.11.7, Dashboard 0.26.1 → 0.26.2. Рейтинг VPN-маршрутов по
   подтверждениям, повторам и контрольным проверкам. [Качество подключений](docs/route-quality.md).
 

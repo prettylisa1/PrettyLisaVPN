@@ -73,8 +73,18 @@ internal fun VpnControls(actions: VpnActions?, country: String, signedIn: Boolea
     if (status.phase == VpnPhase.CONNECTING) Text(tr(R.string.vpn_first_connection_hint),
         Modifier.testTag("vpn-duration-hint"), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+    val issue = status.issue
     if (status.error != null && status.error != VpnError.FREE_LIMIT) Text(
         if (status.error == VpnError.DEMO_LIMIT) tr(R.string.demo_exhausted)
+        else if (issue != null) tr(when (issue) {
+            AttemptIssue.API -> R.string.vpn_issue_api
+            AttemptIssue.DNS -> R.string.vpn_issue_dns
+            AttemptIssue.TUNNEL -> R.string.vpn_issue_tunnel
+            AttemptIssue.EGRESS -> R.string.vpn_issue_egress
+            AttemptIssue.TIMEOUT -> R.string.vpn_issue_timeout
+            AttemptIssue.PERMISSION -> R.string.vpn_issue_permission
+            AttemptIssue.OFFLINE -> R.string.vpn_issue_offline
+        })
         else if (status.error == VpnError.METHODS_EXHAUSTED) tr(R.string.vpn_placeholder_exhausted, status.method?.label ?: "")
         else tr(when (status.error) {
             VpnError.UNSTABLE -> R.string.vpn_unstable

@@ -3,7 +3,31 @@
 Windows 0.31.3 → 0.31.4 (PATCH). Backend 0.54.1 and all other clients: version
 unchanged. Existing managed lease APIs and schema remain compatible.
 
-## Behavior and cleanup boundary
+## Test · Windows 1.4.0 → 1.4.1
+
+The session adapter normally sends a heartbeat every 30 seconds. After a transient
+network or server error it checks the local runtime and independently probes the
+exit through the tunnel, then schedules a heartbeat in five seconds. A successful
+probe alone cannot renew the lease or extend the two-minute grace period. A new
+heartbeat with a verified exit restores the normal cadence.
+
+On transient loss the manager stops the old session and waits for authoritative
+cleanup. It can repeat the idempotent cleanup twice after transport failures.
+An unresolved cleanup blocks a new allocation. A reconnect waits three seconds
+and checks OS connectivity for up to two minutes, within the latest known lease
+deadline. The manager preserves the selected country and uses the current enabled
+methods, traffic preferences and fresh bearer. Each new connection requires a
+new egress check. Limit automatic recoveries to three per ten minutes per owner.
+Manual disconnect, disposal or account change invalidates pending work. Explicit
+egress rejection, expiry and access errors never trigger automatic reconnect.
+
+Regression cases are in routeRecovery.test.ts and wireguard.test.ts. Verify two
+15-second heartbeat timeouts, a longer outage, cancellation and Wi-Fi handover
+on a real Windows device in both traffic modes before closing #20. No changes
+to the backend contract, native service protocol or public download. See the
+pull request for tested commits and build status.
+
+## Historical behavior in 0.31.4
 
 The shared session adapter notifies the executor only after native.stop succeeds.
 Home then shows «ОТКЛЮЧЕНО», clears connection details and offers Connect while

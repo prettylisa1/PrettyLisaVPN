@@ -551,3 +551,27 @@ it("stops a failed native tunnel even while the API is unavailable", async () =>
   expect(lost).toHaveBeenCalledExactlyOnceWith("VPN_TUNNEL_DOWN");
   await adapter.disconnect();
 });
+
+it("keeps the verified lease when two slow heartbeats fail and the API returns before 120 seconds", async () => {
+  const { adapter, native, transport, lost } = setup();
+  const connecting = adapter.connect(selection, new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(2500);
+  await connecting;
+  const normal = transport.getMockImplementation()!;
+  let heartbeats = 0;
+  transport.mockImplementation(async (input, init) => {
+    if (String(input).endsWith("/heartbeat") && ++heartbeats <= 2) {
+      await new Promise((resolve) => setTimeout(resolve, 15000));
+      throw Error("offline");
+    }
+    return normal(input, init);
+  });
+  const initial = vi.mocked(native.verify).mock.calls.length;
+  await vi.advanceTimersByTimeAsync(100000);
+  expect(heartbeats).toBeGreaterThanOrEqual(3);
+  expect(
+    vi.mocked(native.verify).mock.calls.length - initial,
+  ).toBeGreaterThanOrEqual(3);
+  expect(lost).not.toHaveBeenCalled();
+  await adapter.disconnect();
+});

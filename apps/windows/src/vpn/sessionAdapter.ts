@@ -313,7 +313,7 @@ export function createSessionAdapter<C>(
       ),
     );
   }
-  function keepAlive(run: number) {
+  function keepAlive(run: number, interval = 30_000) {
     heartbeat = setTimeout(async () => {
       try {
         if (run !== epoch || !lease) return;
@@ -423,15 +423,44 @@ export function createSessionAdapter<C>(
           ).catch(() => false);
           if (run !== epoch || failure) return;
           if (!up) lost("VPN_TUNNEL_DOWN");
-          else keepAlive(run);
+          else if (run === epoch && !failure) {
+            // Recheck the tunnel independently of heartbeat transport. An
+            // unavailable control plane cannot extend the last verified lease.
+            const current = lease;
+            if (current?.configuration) {
+              try {
+                const token = await options.bearer();
+                if (run !== epoch || failure) return;
+                const valid = await probe(
+                  current.configuration,
+                  current.id,
+                  token,
+                );
+                if (run !== epoch || failure) return;
+                if (!valid) {
+                  lost("VPN_EGRESS_MISMATCH");
+                  return;
+                }
+              } catch (probeError) {
+                if (run !== epoch || failure) return;
+                const reason = diagnosticCode(probeError);
+                if (isTerminalVpnFailure(reason)) {
+                  lost(reason);
+                  return;
+                }
+              }
+            }
+            if (run === epoch && !failure) keepAlive(run, 5_000);
+          }
           return;
         }
         if (isTerminalVpnFailure(code) || ++healthFailures >= 2) lost(code);
         else keepAlive(run);
       }
-    }, 30_000);
+    }, interval);
   }
   return {
+    leaseExpiry: () => lease?.expires_at,
     id: method,
     name,
     recover: () => {

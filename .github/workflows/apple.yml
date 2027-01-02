@@ -182,7 +182,7 @@ jobs:
 
   publish-client:
     needs: [core, build]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && !contains(github.event.head_commit.message, '[manual-publication]')
     strategy:
       matrix:
         platform: [ios, macos]
