@@ -18,7 +18,7 @@ jobs:
   core:
     name: Swift contracts and lifecycle
     # Use the same available Apple Silicon pool as the SDK and Simulator job.
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -35,7 +35,7 @@ jobs:
 
   build:
     name: Apple SDK builds and native UI
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
