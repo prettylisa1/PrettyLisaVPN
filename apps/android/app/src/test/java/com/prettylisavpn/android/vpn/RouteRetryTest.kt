@@ -47,6 +47,51 @@ class RouteRetryTest {
         assertEquals(VpnPhase.DISCONNECTED, vpn.status.value.phase)
     }
 
+    private class TimeoutRoute : ConnectionAdapter {
+        override val method = VpnMethod("wireguard_relay", "WireGuard+")
+        override val attemptStage = "HTTPS"
+        var attempts = 0
+        var cleanups = 0
+        var closed = false
+        override suspend fun connect(country: String): ConnectionResult {
+            if (++attempts == 1) throw VpnOperationTimeout(java.io.IOException())
+            check(closed)
+            return ConnectionResult.Verified
+        }
+        override suspend fun disconnect() {
+            cleanups++
+            if (!closed) throw RemoteCleanupFailure(com.prettylisavpn.android.auth.AuthFailure("network_uncertain"))
+        }
+    }
+
+    @Test fun failedHttpsAndTemporaryCleanupOutageResumeOneAutoAttempt() = runTest {
+        val route = TimeoutRoute()
+        val vpn = VpnController({ "owner" }, backgroundScope, listOf(route))
+        vpn.connect("AUTO"); runCurrent()
+        assertEquals(VpnPhase.RECONNECTING, vpn.status.value.phase)
+        advanceTimeBy(10_000); runCurrent()
+        assertEquals(1, route.attempts)
+        assertTrue(route.cleanups > 1)
+        route.closed = true
+        advanceTimeBy(20_000); runCurrent()
+        assertEquals(2, route.attempts)
+        assertEquals(VpnPhase.CONNECTED, vpn.status.value.phase)
+    }
+
+    @Test fun cancelOrAccountChangeDuringFailedAttemptCleanupPreventsNewTunnel() = runTest {
+        for (cancel in listOf(true, false)) {
+            var owner = "owner"
+            val route = TimeoutRoute()
+            val vpn = VpnController({ owner }, backgroundScope, listOf(route))
+            vpn.connect("AUTO"); runCurrent()
+            if (cancel) vpn.disconnect() else owner = "another"
+            route.closed = true
+            advanceTimeBy(30_000); runCurrent()
+            assertEquals(1, route.attempts)
+            assertNotEquals(VpnPhase.CONNECTED, vpn.status.value.phase)
+        }
+    }
+
     @Test fun classifyOnlySafeReasons() {
         assertEquals(AttemptIssue.DNS, attemptIssue("DNS", null, null))
         assertEquals(AttemptIssue.API, attemptIssue("HTTPS", null, 503))

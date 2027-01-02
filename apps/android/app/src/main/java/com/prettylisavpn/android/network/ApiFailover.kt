@@ -15,26 +15,15 @@ import java.util.concurrent.TimeUnit
 internal object ApiEntries {
     val hosts = listOf("api-a.prettylisavpn.com", "api-b.prettylisavpn.com", "api.prettylisavpn.com")
     private var selected = hosts.first()
-    private var readyUntil = 0L
-    private val failures = mutableMapOf<String, Pair<Int, Long>>()
     private var save: (String) -> Unit = {}
     @Synchronized fun initialize(context: Context) {
         val prefs = context.getSharedPreferences("api-entry", Context.MODE_PRIVATE)
         prefs.getString("host", null)?.takeIf { it in hosts }?.let { selected = it }
         save = { host -> prefs.edit { putString("host", host) } }
     }
-    @Synchronized fun candidates(now: Long = System.nanoTime()): List<String> =
-        (listOf(selected) + hosts.filter { it != selected }).filter { (failures[it]?.second ?: 0L) <= now }
-    @Synchronized fun current(): String = selected
-    @Synchronized fun ready(): Boolean = System.nanoTime() < readyUntil
-    @Synchronized fun accepted(host: String) {
-        require(host in hosts); selected = host; failures.remove(host)
-        readyUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(30); save(host)
-    }
-    @Synchronized fun failed(host: String) {
-        val count = minOf(5, (failures[host]?.first ?: 0) + 1)
-        failures[host] = count to (System.nanoTime() + TimeUnit.SECONDS.toNanos(minOf(300, 15L shl (count - 1))))
-        if (selected == host) readyUntil = 0L
+    @Synchronized fun preferred() = selected
+    @Synchronized fun remember(host: String) {
+        if (selected != host) { selected = host; save(host) }
     }
     fun replayable(request: Request): Boolean {
         if (request.method in setOf("GET", "HEAD")) return true
@@ -52,14 +41,34 @@ internal object ApiEntries {
     }
 }
 
-internal class ApiFailover : Interceptor {
+/** Bound to one socket/DNS route. Late VPN failures cannot poison the restored uplink. */
+internal class ApiEntryHealth(private val tunnel: Boolean) {
+    private var selected = if (tunnel) "api.prettylisavpn.com" else ApiEntries.preferred()
+    private var readyUntil = 0L
+    private val failures = mutableMapOf<String, Pair<Int, Long>>()
+    @Synchronized fun candidates(now: Long = System.nanoTime()): List<String> =
+        (listOf(selected) + ApiEntries.hosts.filter { it != selected }).filter { (failures[it]?.second ?: 0L) <= now }
+    @Synchronized fun current(): String = selected
+    @Synchronized fun ready(): Boolean = System.nanoTime() < readyUntil
+    @Synchronized fun accepted(host: String) {
+        require(host in ApiEntries.hosts); selected = host; failures.remove(host)
+        readyUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(30); if (!tunnel) ApiEntries.remember(host)
+    }
+    @Synchronized fun failed(host: String) {
+        val count = minOf(5, (failures[host]?.first ?: 0) + 1)
+        failures[host] = count to (System.nanoTime() + TimeUnit.SECONDS.toNanos(minOf(300, 15L shl (count - 1))))
+        if (selected == host) readyUntil = 0L
+    }
+}
+
+internal class ApiFailover(private val health: ApiEntryHealth = HttpRoutes.current.entries) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         if (original.url.scheme != "https" || original.url.host != "api.prettylisavpn.com" || original.url.port != 443) return chain.proceed(original)
         val retry = ApiEntries.replayable(original)
-        if (!retry && !ApiEntries.ready()) {
+        if (!retry && !health.ready()) {
             var found = false
-            for (host in ApiEntries.candidates()) {
+            for (host in health.candidates()) {
                 if (chain.call().isCanceled()) throw IOException("API_CANCELLED")
                 // Never send the original token/body in an entry readiness probe.
                 val probe = Request.Builder().url(original.url.newBuilder().host(host).encodedPath("/ready").query(null).build()).build()
@@ -74,33 +83,33 @@ internal class ApiFailover : Interceptor {
                                 dependencies.get("valkey")?.asBoolean == true
                         }.getOrDefault(false)
                         if (ready) {
-                            ApiEntries.accepted(host); found = true
+                            health.accepted(host); found = true
                         }
                     }
                 } catch (e: EntryRejected) { throw e
                 } catch (_: IOException) { }
                 if (found) break
-                ApiEntries.failed(host)
+                health.failed(host)
             }
             if (!found) throw IOException("API_UNAVAILABLE")
         }
-        val entries = if (retry) ApiEntries.candidates() else listOf(ApiEntries.current())
+        val entries = if (retry) health.candidates() else listOf(health.current())
         for ((index, host) in entries.withIndex()) {
             if (chain.call().isCanceled()) throw IOException("API_CANCELLED")
             try {
                 val response = chain.proceed(original.newBuilder().url(original.url.newBuilder().host(host).build()).build())
                 if (response.code !in setOf(502, 503, 504)) {
-                    if (response.isSuccessful) ApiEntries.accepted(host)
+                    if (response.isSuccessful) health.accepted(host)
                     return response
                 }
                 val businessError = runCatching { JsonParser.parseString(response.peekBody(65536).string()).asJsonObject.has("error") }.getOrDefault(false)
                 if (businessError) return response
-                ApiEntries.failed(host)
+                health.failed(host)
                 if (index == entries.lastIndex) return response
                 response.close()
             } catch (e: IOException) {
                 if (chain.call().isCanceled()) throw e
-                ApiEntries.failed(host)
+                health.failed(host)
                 if (index == entries.lastIndex) throw e
             }
         }

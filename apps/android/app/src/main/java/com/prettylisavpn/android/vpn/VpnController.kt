@@ -151,9 +151,23 @@ class VpnController(
                                 }
                             }
                             record(DiagnosticKind.VPN_RESULT, adapter.method, outcome, failure, elapsedMillis() - started)
-                            if (!connected) withContext(NonCancellable) {
-                            try { adapter.disconnect() } catch (error: Exception) { active = adapter; throw error }
-                        } }
+                            if (!connected) {
+                                active = adapter
+                                try {
+                                    finishCleanup()
+                                } catch (error: RemoteCleanupFailure) {
+                                    // Always stop locally. Retry remote confirmation only while
+                                    // this connect intent and the original account remain active.
+                                    ensureActive()
+                                    if (terminalError != null || !error.transient()) throw error
+                                    mutable.value = VpnStatus(VpnPhase.RECONNECTING, method = adapter.method)
+                                    delay(1_000)
+                                    retryRemoteCleanup(id) { finishCleanup() }
+                                }
+                            }
+                        }
+                        ensureActive()
+                        if (owner() != id) { mutable.value = VpnStatus(); return@launch }
                         if (terminalError != null) {
                             mutable.value = VpnStatus(VpnPhase.FAILED, terminalError)
                             return@launch
@@ -206,12 +220,7 @@ class VpnController(
                     operation()
                     return@withTimeoutOrNull true
                 } catch (error: RemoteCleanupFailure) {
-                    val transient = when (val cause = error.cause) {
-                        is AuthFailure -> cause.code in setOf("offline", "network_uncertain", "service_unavailable", "VPN_NODE_UNAVAILABLE")
-                        is VpnOperationTimeout, is IOException -> true
-                        else -> false
-                    }
-                    if (!transient) throw error
+                    if (!error.transient()) throw error
                     lastFailure = error
                     delay(backoff)
                     backoff = if (backoff == 1_000L) 3_000L else (backoff * 2).coerceAtMost(30_000L)
@@ -222,6 +231,12 @@ class VpnController(
             throw lastFailure ?: RemoteCleanupFailure(VpnOperationTimeout(IllegalStateException("VPN_CLEANUP_RETRY_EXHAUSTED")))
         }
     }
+    private fun RemoteCleanupFailure.transient() = when (val failure = cause) {
+        is AuthFailure -> failure.code.lowercase() in setOf("offline", "network_uncertain", "service_unavailable", "vpn_node_unavailable")
+        is VpnOperationTimeout, is IOException -> true
+        else -> false
+    }
+
     private suspend fun finishCleanup() {
         try {
             withContext(NonCancellable) { active?.disconnect() }
